@@ -1,0 +1,8 @@
+outputs/
+*.glb
+*.blend
+*.blend1
+__pycache__/
+*.pyc
+.venv/
+venv/
