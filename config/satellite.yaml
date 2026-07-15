@@ -1,0 +1,30 @@
+# Jason-1 physical parameters and landmark keypoints
+# -------------------------------------------------------
+# Model bounding box (from engine/import_target.py first run):
+#   X[-79.83, 71.83]  Y[-317.06, 317.06]  Z[-94.51, 158.07]  (Blender units)
+# Jason-1 solar-panel full span ≈ 15.9 m  →  scale = 15.9 / 634.12 = 0.025075
+target_longest_dim_m: 15.9
+target_scale_factor: 0.025075
+
+# Component segmentation colours (pass_index -> RGB)
+components:
+  body:    {pass_index: 1, color_rgb: [1.0, 0.2, 0.2]}   # red
+  panel:   {pass_index: 2, color_rgb: [0.2, 0.2, 1.0]}   # blue
+  antenna: {pass_index: 3, color_rgb: [1.0, 0.8, 0.2]}   # gold
+  other:   {pass_index: 4, color_rgb: [0.6, 0.6, 0.6]}   # grey
+
+# 3D keypoints in model space (Blender units, BEFORE scale).
+# Multiply by target_scale_factor to get physical metres.
+# [HUMAN GATE] Verify/adjust these coordinates in Blender against the actual mesh.
+# Placed at geometric extremes from the bounding box report.
+keypoints:
+  - {id: 0, name: panel_tip_Ly,    xyz: [-75.0, -315.0,  70.0]}
+  - {id: 1, name: panel_tip_Lz,    xyz: [-75.0, -315.0,  -5.0]}
+  - {id: 2, name: panel_tip_Ry,    xyz: [ 68.0, -315.0,  70.0]}
+  - {id: 3, name: panel_tip_Rz,    xyz: [ 68.0, -315.0,  -5.0]}
+  - {id: 4, name: panel_tip_Ly2,   xyz: [-75.0,  315.0,  70.0]}
+  - {id: 5, name: panel_tip_Ry2,   xyz: [ 68.0,  315.0,  70.0]}
+  - {id: 6, name: body_apex,       xyz: [  0.0,    0.0, 155.0]}
+  - {id: 7, name: body_nadir,      xyz: [  0.0,    0.0, -90.0]}
+  - {id: 8, name: body_port,       xyz: [-78.0,    0.0,  30.0]}
+  - {id: 9, name: body_starboard,  xyz: [ 70.0,    0.0,  30.0]}

@@ -1,0 +1,14 @@
+# Camera intrinsics — Inspector imager
+focal_length_mm: 50.0
+sensor_width_mm: 36.0
+resolution: [1280, 720]     # [W, H] pixels
+
+# Render quality
+samples_vis: 32             # Cycles samples for the VIS (PBR) pass
+samples_seg: 1              # emission-only; 1 sample is enough
+samples_thermal: 1
+render_engine: CYCLES       # CYCLES or BLENDER_EEVEE_NEXT
+use_gpu: false              # set true if a CUDA/OptiX GPU is available
+
+# Output file format
+frame_prefix: frame         # outputs/frames/frame_####_{rgb,seg,thermal}.png

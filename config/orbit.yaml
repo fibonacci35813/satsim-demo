@@ -1,0 +1,24 @@
+# Orbital parameters for the Jason-1 inspection scenario
+altitude_km: 500.0
+beta_deg: 20.0            # solar beta angle (Sun elevation above orbital plane)
+
+# Orbital phase at t=0 (deg).  Shifts the sun direction + eclipse window.
+# With start_phase=162, the eclipse band falls in the middle third of the 9-min run.
+start_phase_deg: 162.0
+
+# Eclipse window (orbital phase, deg).
+# n = 1.108e-3 rad/s = 0.0635 deg/s at 500 km.
+# entry @ (173-162)/0.0635 = 173 s = 2.9 min  -> eclipse starts at frame ~87
+# exit  @ (185-162)/0.0635 = 362 s = 6.0 min  -> eclipse ends   at frame ~181
+# Middle 94 frames (87-181 out of 271) are in eclipse. Adjust phase values to taste.
+eclipse_entry_phase_deg: 173.0
+eclipse_exit_phase_deg: 185.0
+
+# V-bar approach waypoints (along-track y, metres; negative = behind target on V-bar)
+waypoints_m: [-50.0, -25.0, -12.0, -5.0]
+leg_time_s: 180.0          # time per two-impulse transfer leg (s)
+dt_s: 2.0                  # frame cadence (s)
+
+# Target attitude — torque-free tumble
+inertia_diag: [1.0, 1.3, 0.9]     # asymmetric inertia tensor (kg·m²)
+w0_deg_s: [1.5, 0.6, -0.9]        # initial body rates (deg/s)
