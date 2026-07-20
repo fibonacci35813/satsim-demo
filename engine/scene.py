@@ -13,25 +13,29 @@ import os, sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 
-# ── component pass-index mapping (must match import_target.py) ───────────────
+# ── component pass-index mapping ──────────────────────────────────────────────
 COMP_INDEX = {"body": 1, "panel": 2, "antenna": 3, "other": 4}
 
-NAME_RULES = [
-    (("panel", "solar", "array", "wing", "sa_"), "panel"),
-    (("antenna", "dish", "feed", "horn", "hga", "lga", "boom", "altim",
-      "doris", "jmr", "altimeter"), "antenna"),
-    (("body", "bus", "core", "structure", "hull", "proteus", "platform",
-      "main body", "foil"), "body"),
+# Material-name classification rules (first match wins).
+# Uses substring matching on lowercased material name.
+MATERIAL_RULES = [
+    (["solar panel", "solar panels"], "panel"),
+    (["dish", "jmr", "doris", "trsr", "lra", "radiometer", "altim", "instrument"], "antenna"),
+    (["main body", "foil", "engine base", "satellite_base", "satellite base", "square panel"], "body"),
+    (["thruster", "steel panel", "bracket", "strut", "rim", "black surfaces", "grey", "white"], "other"),
 ]
 
-# ── material parameters per component ────────────────────────────────────────
-VIS_PARAMS = {
-    1: dict(color=(0.75, 0.75, 0.80, 1), metallic=0.85, roughness=0.25),  # body/MLI
-    2: dict(color=(0.03, 0.04, 0.18, 1), metallic=0.00, roughness=0.30),  # solar panel
-    3: dict(color=(0.80, 0.60, 0.08, 1), metallic=0.80, roughness=0.18),  # antenna/foil
-    4: dict(color=(0.70, 0.70, 0.70, 1), metallic=0.20, roughness=0.50),  # other
-}
 
+def classify_material(mat_name):
+    """Map a material name to a component label. First match wins."""
+    low = mat_name.lower()
+    for keywords, comp in MATERIAL_RULES:
+        if any(k in low for k in keywords):
+            return comp
+    return "other"
+
+
+# ── material parameters per component ────────────────────────────────────────
 SEG_COLORS = {
     1: (1.0, 0.2, 0.2, 1.0),   # body    → red
     2: (0.2, 0.2, 1.0, 1.0),   # panel   → blue
@@ -71,28 +75,6 @@ def _emission_mat(name, rgba, strength=1.0):
     return mat, emit
 
 
-def _pbr_mat(name, color, metallic, roughness):
-    mat = bpy.data.materials.new(name)
-    mat.use_nodes = True
-    nodes = mat.node_tree.nodes
-    nodes.clear()
-    out  = nodes.new("ShaderNodeOutputMaterial")
-    bsdf = nodes.new("ShaderNodeBsdfPrincipled")
-    bsdf.inputs["Base Color"].default_value = color
-    bsdf.inputs["Metallic"].default_value   = metallic
-    bsdf.inputs["Roughness"].default_value  = roughness
-    mat.node_tree.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
-    return mat
-
-
-def _classify(name):
-    low = name.lower()
-    for keys, comp in NAME_RULES:
-        if any(k in low for k in keys):
-            return comp
-    return "other"
-
-
 # ── public API ────────────────────────────────────────────────────────────────
 def reset_scene():
     bpy.ops.object.select_all(action='SELECT')
@@ -116,28 +98,49 @@ def reset_scene():
 
 
 def import_and_scale_target(glb_path, scale_factor):
-    """Import jason1.glb, classify parts, apply physical scale. Returns mesh objects."""
+    """
+    Import jason1.glb.  Returns (objs, target_root, orig_mats, slot_comps_map).
+
+    - target_root   empty at world origin; all meshes parented to it; scale applied here.
+    - orig_mats     dict obj.name -> [bpy.Material per slot]  (VIS pass restores these)
+    - slot_comps_map dict obj.name -> [COMP_INDEX int per slot]
+    """
     if not os.path.exists(glb_path):
         raise FileNotFoundError(f"Model not found: {glb_path}")
     bpy.ops.import_scene.gltf(filepath=glb_path)
 
     objs = [o for o in bpy.data.objects if o.type == 'MESH']
+
+    # Save original materials and compute per-slot component ids
+    orig_mats    = {}
+    slot_comps_map = {}
     for o in objs:
-        comp = _classify(o.name)
-        # fall back to material names
-        if comp == "other":
-            for m in (o.data.materials or []):
-                if m:
-                    c2 = _classify(m.name)
-                    if c2 != "other":
-                        comp = c2
-                        break
-        o.pass_index  = COMP_INDEX[comp]
-        o["component"] = COMP_INDEX[comp]
-        o.scale = Vector((scale_factor,) * 3)
-        bpy.context.view_layer.objects.active = o
-        bpy.ops.object.transform_apply(scale=True)
-    return objs
+        orig_mats[o.name] = [slot.material for slot in o.material_slots]
+        comps = []
+        for slot in o.material_slots:
+            mat_name = slot.material.name if slot.material else ""
+            comps.append(COMP_INDEX[classify_material(mat_name)])
+        slot_comps_map[o.name] = comps
+        # store as custom property for update_thermal (accessible without passing map)
+        o["slot_comps"] = comps
+
+    # Create TARGET_ROOT empty; parent all meshes; apply scale once at root
+    bpy.ops.object.empty_add(type='PLAIN_AXES', location=(0, 0, 0))
+    target_root = bpy.context.active_object
+    target_root.name = "TARGET_ROOT"
+    target_root.scale = Vector((scale_factor,) * 3)
+
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = target_root
+    bpy.ops.object.parent_set(type='OBJECT', keep_transform=True)
+
+    bpy.ops.object.select_all(action='DESELECT')
+    target_root.select_set(True)
+    bpy.context.view_layer.objects.active = target_root
+    bpy.ops.object.transform_apply(scale=True)
+
+    return objs, target_root, orig_mats, slot_comps_map
 
 
 def setup_lights():
@@ -174,75 +177,95 @@ def add_camera(scene_cfg):
     scene.render.resolution_x          = W
     scene.render.resolution_y          = H
     scene.render.resolution_percentage = 100
-    scene.render.engine                 = scene_cfg.get("render_engine", "CYCLES")
-    if scene.render.engine == "CYCLES":
+
+    engine = scene_cfg.get("render_engine", "BLENDER_EEVEE_NEXT")
+    scene.render.engine = engine
+
+    if engine == "CYCLES":
         scene.cycles.samples = scene_cfg.get("samples_vis", 32)
         if scene_cfg.get("use_gpu", False):
             bpy.context.preferences.addons["cycles"].preferences.compute_device_type = "CUDA"
             scene.cycles.device = "GPU"
+    else:  # BLENDER_EEVEE or BLENDER_EEVEE_NEXT
+        try:
+            scene.eevee.taa_render_samples = scene_cfg.get("eevee_samples_vis", 16)
+        except AttributeError:
+            pass
+        try:
+            scene.eevee.use_bloom = False
+        except AttributeError:
+            pass
+
     return cam_obj
 
 
-def build_material_sets(objs):
+def build_material_sets(objs, slot_comps_map):
     """
-    Pre-build VIS, SEG and THERMAL materials for all target mesh objects.
+    Pre-build per-slot SEG and THERMAL materials for all target mesh objects.
     Returns:
-        vis_mats     dict  obj.name -> bpy.Material  (PBR)
-        seg_mats     dict  obj.name -> bpy.Material  (flat emission)
-        therm_store  dict  obj.name -> (bpy.Material, emit_node)
+        seg_slot_mats   dict  obj.name -> [bpy.Material per slot]
+        therm_slot_store dict obj.name -> [(bpy.Material, emit_node) per slot]
     """
-    vis_mats, seg_mats, therm_store = {}, {}, {}
+    seg_slot_mats   = {}
+    therm_slot_store = {}
+
     for o in objs:
-        idx  = o.get("component", 4)
-        slug = o.name[:24].replace(" ", "_")
+        comps = slot_comps_map.get(o.name, [])
+        slug  = o.name[:20].replace(" ", "_").replace("[", "").replace("]", "")
 
-        # VIS
-        vp = VIS_PARAMS[idx]
-        vis_mats[o.name] = _pbr_mat(f"vis_{slug}", vp["color"], vp["metallic"], vp["roughness"])
+        seg_list   = []
+        therm_list = []
+        for si, comp in enumerate(comps):
+            sm, _ = _emission_mat(f"seg_{slug}_{si}", SEG_COLORS[comp], strength=1.0)
+            seg_list.append(sm)
 
-        # SEG
-        sm, _ = _emission_mat(f"seg_{slug}", SEG_COLORS[idx], strength=1.0)
-        seg_mats[o.name] = sm
+            init_T = THERMAL_PARAMS[comp]["T_base"]
+            tm, emit = _emission_mat(f"therm_{slug}_{si}", _temp_to_rgba(init_T), strength=4.0)
+            therm_list.append((tm, emit))
 
-        # THERMAL (emission colour updated per frame)
-        init_T = THERMAL_PARAMS[idx]["T_base"]
-        tm, emit = _emission_mat(f"therm_{slug}", _temp_to_rgba(init_T), strength=4.0)
-        therm_store[o.name] = (tm, emit)
+        seg_slot_mats[o.name]   = seg_list
+        therm_slot_store[o.name] = therm_list
 
-    return vis_mats, seg_mats, therm_store
+    return seg_slot_mats, therm_slot_store
 
 
-def swap_materials(objs, mat_dict):
-    """Replace each object's material slots with the corresponding material."""
+def swap_material_slots(obj, mat_list):
+    """Replace obj's material slots with mat_list (order must match original slot count)."""
+    obj.data.materials.clear()
+    for m in mat_list:
+        obj.data.materials.append(m)
+
+
+def restore_orig_mats(objs, orig_mats):
+    """Restore each object's original imported materials (for VIS pass)."""
     for o in objs:
-        m = mat_dict.get(o.name)
-        if m is None:
-            continue
-        o.data.materials.clear()
-        o.data.materials.append(m)
+        mats = orig_mats.get(o.name)
+        if mats is not None:
+            swap_material_slots(o, mats)
 
 
-def update_thermal(objs, therm_store, sun_dir, is_eclipse):
-    """Recolour thermal emission materials based on solar exposure / eclipse state."""
+def update_thermal(objs, slot_comps_map, therm_slot_store, sun_dir, is_eclipse):
+    """Recolour per-slot thermal emission materials based on solar exposure / eclipse."""
+    sun_arr = np.asarray(sun_dir, dtype=np.float64)
     for o in objs:
-        entry = therm_store.get(o.name)
-        if entry is None:
-            continue
-        tm, emit = entry
-        idx = o.get("component", 4)
-        tp  = THERMAL_PARAMS[idx]
+        comps = slot_comps_map.get(o.name, [])
+        slots = therm_slot_store.get(o.name, [])
 
+        # Compute object-level sun exposure once (averaged polygon normals)
         if is_eclipse:
-            T = T_ECLIPSE
+            dot = 0.0
         else:
             try:
                 polys = o.data.polygons
                 avg_n = np.mean([[*p.normal] for p in polys], axis=0)
                 wn    = np.array(o.matrix_world.to_3x3() @ Vector(avg_n))
                 wn   /= np.linalg.norm(wn) + 1e-9
-                dot   = float(max(0.0, np.dot(wn, np.asarray(sun_dir))))
+                dot   = float(max(0.0, np.dot(wn, sun_arr)))
             except Exception:
                 dot = 0.5
-            T = tp["T_base"] + tp["T_sun"] * dot
 
-        emit.inputs["Color"].default_value = _temp_to_rgba(T)
+        for si, (tm, emit) in enumerate(slots):
+            comp = comps[si] if si < len(comps) else 4
+            tp   = THERMAL_PARAMS[comp]
+            T    = T_ECLIPSE if is_eclipse else tp["T_base"] + tp["T_sun"] * dot
+            emit.inputs["Color"].default_value = _temp_to_rgba(T)

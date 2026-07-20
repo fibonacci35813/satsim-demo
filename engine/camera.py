@@ -60,6 +60,7 @@ def blender_cam_to_opencv(cam_loc, cam_quat_wxyz):
     w, x, y, z = cam_quat_wxyz
     R_bl = Rotation.from_quat([x, y, z, w]).as_matrix()
     flip = np.diag([1.0, -1.0, -1.0])
-    R_cv = flip @ R_bl
+    # R_bl maps LOCAL→WORLD; world→camera needs transpose
+    R_cv = flip @ R_bl.T
     t_cv = -R_cv @ np.asarray(cam_loc, dtype=np.float64)
     return R_cv, t_cv
