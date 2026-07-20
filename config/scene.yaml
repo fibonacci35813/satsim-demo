@@ -7,7 +7,9 @@ resolution: [1280, 720]     # [W, H] pixels
 samples_vis: 32             # Cycles samples for the VIS (PBR) pass
 samples_seg: 1              # emission-only; 1 sample is enough
 samples_thermal: 1
-render_engine: CYCLES       # CYCLES or BLENDER_EEVEE_NEXT
+render_engine: BLENDER_EEVEE  # CYCLES or BLENDER_EEVEE (Blender 4.2+ / 5.x)
+eevee_samples_vis: 16       # EEVEE taa_render_samples for VIS pass
+eevee_samples_flat: 1       # EEVEE samples for SEG / THERMAL passes
 use_gpu: false              # set true if a CUDA/OptiX GPU is available
 
 # Output file format

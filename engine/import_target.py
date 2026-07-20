@@ -8,19 +8,12 @@ WHAT IT DOES
   1. Imports assets/models/jason1/jason1.glb into a clean scene.
   2. Walks the object graph and PRINTS the full part tree (names, types, polycount,
      materials) so we can see how the model is organised.
-  3. Reports separability: how many mesh objects, and whether parts look distinct.
-  4. Assigns a `pass_index` per mesh object (and tags a coarse component id:
-     body / panel / antenna) so the render pass can emit free segmentation masks.
-  5. Normalises scale/position so the target sits at the origin at a known size.
-  6. Saves the prepared scene to outputs/ for reuse.
+  3. Reports per-material-slot classification using classify_material().
+  4. Saves the prepared scene to outputs/ for reuse.
 
 RUN
     ./run.sh engine/import_target.py
   (from the repo root; run.sh calls: blender --background --python <this> )
-
-This is a REPORT-FIRST script: on the first run just read the printed tree. We use
-what it tells us to write the component-labelling rules precisely, rather than
-guessing the part names in advance.
 """
 
 import bpy, os, sys, math
@@ -35,21 +28,25 @@ GLB  = os.path.join(REPO, "assets", "models", "jason1", "jason1.glb")
 OUT  = os.path.join(REPO, "outputs")
 os.makedirs(OUT, exist_ok=True)
 
-# coarse component ids used everywhere downstream
+sys.path.insert(0, REPO)
+
+# ---------------------------------------------------------------------------
+# Material-name classification (matches engine/scene.py)
+# ---------------------------------------------------------------------------
 COMP = {"body": 1, "panel": 2, "antenna": 3, "other": 4}
 
-# keyword rules to map a part NAME -> component id.
-# (we refine these AFTER we see the real names the tree prints on first run)
-NAME_RULES = [
-    (("panel", "solar", "array", "wing", "sa_"), "panel"),
-    (("antenna", "dish", "feed", "horn", "hga", "lga", "boom", "altim"), "antenna"),
-    (("body", "bus", "core", "structure", "hull", "proteus", "platform"), "body"),
+MATERIAL_RULES = [
+    (["solar panel", "solar panels"], "panel"),
+    (["dish", "jmr", "doris", "trsr", "lra", "radiometer", "altim", "instrument"], "antenna"),
+    (["main body", "foil", "engine base", "satellite_base", "satellite base", "square panel"], "body"),
+    (["thruster", "steel panel", "bracket", "strut", "rim", "black surfaces", "grey", "white"], "other"),
 ]
 
-def classify(name):
-    low = name.lower()
-    for keys, comp in NAME_RULES:
-        if any(k in low for k in keys):
+
+def classify_material(mat_name):
+    low = mat_name.lower()
+    for keywords, comp in MATERIAL_RULES:
+        if any(k in low for k in keywords):
             return comp
     return "other"
 
@@ -92,39 +89,48 @@ def report_and_label():
     print(f"\nTotal objects in scene: {len(bpy.data.objects)}")
     print(f"Mesh objects (candidate parts): {len(objs)}\n")
 
-    print(f"{'#':>3}  {'NAME':<34} {'VERTS':>7} {'FACES':>7}  {'MATERIALS':<24} -> COMP")
+    # ── per-object table with per-slot material classification ──
+    print(f"{'#':>3}  {'OBJECT NAME':<38} {'SLOTS':>5}  MATERIAL SLOTS (name -> class)")
     print("-"*90)
-    comp_count = defaultdict(int)
+    slot_tally = defaultdict(int)
+    obj_tally  = defaultdict(int)
+
     for i, o in enumerate(sorted(objs, key=lambda x: x.name)):
-        comp = classify(o.name)
-        o.pass_index = COMP[comp]
-        o["component"] = COMP[comp]
-        mats = ",".join(m.name for m in o.data.materials) if o.data.materials else "(none)"
-        comp_count[comp] += 1
-        print(f"{i:>3}  {o.name:<34} {len(o.data.vertices):>7} {len(o.data.polygons):>7}  "
-              f"{mats[:24]:<24} -> {comp}")
+        slot_lines = []
+        for slot in o.material_slots:
+            mat_name = slot.material.name if slot.material else "(none)"
+            comp = classify_material(mat_name)
+            slot_tally[comp] += 1
+            slot_lines.append(f"{mat_name[:30]} -> {comp}")
+
+        # Object-level label = most common slot component
+        if slot_lines:
+            from collections import Counter
+            counts = Counter(
+                classify_material(s.material.name if s.material else "")
+                for s in o.material_slots
+            )
+            obj_comp = counts.most_common(1)[0][0]
+        else:
+            obj_comp = "other"
+        obj_tally[obj_comp] += 1
+
+        print(f"{i:>3}  {o.name:<38} {len(o.material_slots):>5}")
+        for sl in slot_lines:
+            print(f"       {'':38}        {sl}")
 
     print("-"*90)
-    print("Component tally (from name rules):",
-          ", ".join(f"{k}:{v}" for k, v in comp_count.items()))
-
-    # separability verdict
-    print("\nSEPARABILITY:")
-    if len(objs) == 1:
-        print("  ONE fused mesh -> parts are NOT separable by object.")
-        print("  We'll need material-based or manual splitting for masks.")
-    else:
-        print(f"  {len(objs)} separate mesh objects -> parts ARE separable. Good.")
-        if comp_count.get("other", 0) == len(objs):
-            print("  BUT every part fell to 'other' -> the NAME_RULES don't match")
-            print("  these names yet. Send me the tree above and I'll fix the rules.")
+    print(f"\nPer-object tally (majority vote): "
+          + ", ".join(f"{k}:{v}" for k, v in obj_tally.items()))
+    print(f"Per-material-slot tally:          "
+          + ", ".join(f"{k}:{v}" for k, v in slot_tally.items()))
 
     # size / placement
     b = bounds_all(objs)
     if b:
         (mnx,mny,mnz),(mxx,mxy,mxz) = b
         size = (mxx-mnx, mxy-mny, mxz-mnz)
-        print(f"\nBounding box size (m as-imported): "
+        print(f"\nBounding box size (Blender units as-imported): "
               f"{size[0]:.2f} x {size[1]:.2f} x {size[2]:.2f}")
         print(f"  extents X[{mnx:.2f},{mxx:.2f}] Y[{mny:.2f},{mxy:.2f}] Z[{mnz:.2f},{mxz:.2f}]")
 

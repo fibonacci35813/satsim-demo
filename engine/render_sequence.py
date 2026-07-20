@@ -26,19 +26,24 @@ import bpy, os, sys, json, numpy as np
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 
+# Blender disables user site-packages; add them back so pip-installed deps work
+import importlib, subprocess as _sp, site as _site
+_user_site = _site.USER_SITE
+if _user_site and _user_site not in sys.path:
+    sys.path.append(_user_site)
+
 # Install pyyaml + scipy into Blender's Python if not already present
 for pkg in ("yaml:pyyaml", "scipy:scipy"):
     mod, pip_name = pkg.split(":")
     try:
         __import__(mod)
     except ImportError:
-        import subprocess
-        subprocess.run([sys.executable, "-m", "pip", "install", pip_name, "-q"], check=False)
+        _sp.run([sys.executable, "-m", "pip", "install", pip_name, "-q"], check=False)
+        importlib.invalidate_caches()
 
 import yaml
 from engine.scene import (reset_scene, import_and_scale_target, setup_lights,
-                           add_camera, build_material_sets, swap_materials,
-                           update_thermal)
+                           add_camera, build_material_sets)
 from engine.render import render_frame
 from engine.camera import load_intrinsics
 
@@ -69,7 +74,7 @@ scale_factor = float(sat_cfg["target_scale_factor"])
 kps_bu = np.array([[p["xyz"][0], p["xyz"][1], p["xyz"][2]]
                    for p in sat_cfg["keypoints"]], dtype=np.float64)
 kp_names = [p["name"] for p in sat_cfg["keypoints"]]
-keypts_world = kps_bu * scale_factor     # physical metres (model space, no rotation yet)
+# keypts_world is computed per-frame inside render_frame (rotated by target attitude)
 
 K, W, H = load_intrinsics(CFG_SCN)
 
@@ -86,14 +91,29 @@ N = len(times) if max_frames is None else min(max_frames, len(times))
 print(f"\n{'='*60}")
 print(f"Rendering {N} frames  ({scene_cfg['resolution'][0]}×{scene_cfg['resolution'][1]})")
 print(f"Target scale factor: {scale_factor:.5f}")
+print(f"Render engine: {scene_cfg.get('render_engine', 'BLENDER_EEVEE_NEXT')}")
 print(f"{'='*60}\n")
 
 # ── build scene ────────────────────────────────────────────────────────────────
 reset_scene()
-objs     = import_and_scale_target(GLB, scale_factor)
-sun_obj  = setup_lights()
-cam_obj  = add_camera(scene_cfg)
-vis_mats, seg_mats, therm_store = build_material_sets(objs)
+objs, target_root, orig_mats, slot_comps_map = import_and_scale_target(GLB, scale_factor)
+
+# Print material-level tally for verification
+from collections import defaultdict
+from engine.scene import classify_material, COMP_INDEX
+tally = defaultdict(int)
+for o in objs:
+    for slot in o.material_slots:
+        mat_name = slot.material.name if slot.material else ""
+        tally[classify_material(mat_name)] += 1
+print("Material-slot classification tally:")
+for comp in ("panel", "antenna", "body", "other"):
+    print(f"  {comp:8s}: {tally[comp]}")
+print()
+
+sun_obj = setup_lights()
+cam_obj = add_camera(scene_cfg)
+seg_slot_mats, therm_slot_store = build_material_sets(objs, slot_comps_map)
 
 # ── render loop ────────────────────────────────────────────────────────────────
 labels = []
@@ -103,23 +123,24 @@ for i in range(N):
           f"eclipse={'YES' if ecl_flag else 'no '}")
 
     uv, valid = render_frame(
-        frame_idx    = i,
-        rel_pos      = rel_pos[i].tolist(),
-        target_quat  = tgt_quat[i].tolist(),
-        sun_dir      = sun[i].tolist(),
-        is_eclipse   = ecl_flag,
-        objs         = objs,
-        cam_obj      = cam_obj,
-        sun_obj      = sun_obj,
-        vis_mats     = vis_mats,
-        seg_mats     = seg_mats,
-        therm_store  = therm_store,
-        scene_cfg    = scene_cfg,
-        keypts_world = keypts_world,
+        frame_idx      = i,
+        rel_pos        = rel_pos[i].tolist(),
+        target_quat    = tgt_quat[i].tolist(),
+        sun_dir        = sun[i].tolist(),
+        is_eclipse     = ecl_flag,
+        objs           = objs,
+        target_root    = target_root,
+        cam_obj        = cam_obj,
+        sun_obj        = sun_obj,
+        orig_mats      = orig_mats,
+        seg_slot_mats  = seg_slot_mats,
+        therm_slot_store = therm_slot_store,
+        slot_comps_map = slot_comps_map,
+        scene_cfg      = scene_cfg,
+        kps_bu         = kps_bu,
+        scale_factor   = scale_factor,
         K=K, W=W, H=H,
-        out_dir      = FRAMES,
-        swap_fn      = swap_materials,
-        update_therm_fn = update_thermal,
+        out_dir        = FRAMES,
     )
 
     labels.append(dict(

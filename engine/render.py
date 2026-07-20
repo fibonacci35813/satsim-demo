@@ -15,13 +15,12 @@ sys.path.insert(0, REPO)
 
 
 # ── pose helpers ──────────────────────────────────────────────────────────────
-def set_target_attitude(objs, quat_xyzw):
-    """Apply target attitude (scipy [x,y,z,w]) to all target mesh objects."""
+def set_target_attitude(target_root, quat_xyzw):
+    """Apply target attitude (scipy [x,y,z,w]) to TARGET_ROOT empty."""
     x, y, z, w = quat_xyzw
     bq = Quaternion((w, x, y, z))       # Blender uses (w,x,y,z)
-    for o in objs:
-        o.rotation_mode       = 'QUATERNION'
-        o.rotation_quaternion = bq
+    target_root.rotation_mode       = 'QUATERNION'
+    target_root.rotation_quaternion = bq
 
 
 def set_camera_lookat(cam_obj, pos_m):
@@ -44,10 +43,16 @@ def set_sun(sun_obj, sun_dir_lvlh, is_eclipse):
 
 # ── render helpers ────────────────────────────────────────────────────────────
 def _render(path, samples):
-    bpy.context.scene.render.filepath = path
-    bpy.context.scene.render.image_settings.file_format = 'PNG'
-    if bpy.context.scene.render.engine == "CYCLES":
-        bpy.context.scene.cycles.samples = samples
+    scene = bpy.context.scene
+    scene.render.filepath = path
+    scene.render.image_settings.file_format = 'PNG'
+    if scene.render.engine == "CYCLES":
+        scene.cycles.samples = samples
+    else:  # BLENDER_EEVEE or BLENDER_EEVEE_NEXT
+        try:
+            scene.eevee.taa_render_samples = samples
+        except AttributeError:
+            pass
     bpy.ops.render.render(write_still=True)
 
 
@@ -60,54 +65,67 @@ def _camera_extrinsics(cam_obj):
     from scipy.spatial.transform import Rotation
     R_bl = Rotation.from_quat([x, y, z, w]).as_matrix()
     flip = np.diag([1.0, -1.0, -1.0])
-    R_cv = flip @ R_bl
+    # R_bl maps LOCAL→WORLD (active rotation); world→camera needs transpose
+    R_cv = flip @ R_bl.T
     t_cv = -R_cv @ loc
     return R_cv, t_cv
 
 
 # ── main per-frame function ───────────────────────────────────────────────────
 def render_frame(frame_idx, rel_pos, target_quat, sun_dir, is_eclipse,
-                 objs, cam_obj, sun_obj,
-                 vis_mats, seg_mats, therm_store,
-                 scene_cfg, keypts_world,
-                 K, W, H, out_dir,
-                 swap_fn, update_therm_fn):
+                 objs, target_root, cam_obj, sun_obj,
+                 orig_mats, seg_slot_mats, therm_slot_store, slot_comps_map,
+                 scene_cfg, kps_bu, scale_factor,
+                 K, W, H, out_dir):
     """
     Render the three passes for one frame and project keypoints.
-    Returns (uv Nx2, valid Nx bool).
+    Returns (uv Nx2 list, valid Nx bool list).
     """
-    from engine.scene import swap_materials, update_thermal
+    from engine.scene import (swap_material_slots, restore_orig_mats,
+                               update_thermal)
     from engine.camera import project_points
+    from scipy.spatial.transform import Rotation
 
     prefix = os.path.join(out_dir, f"frame_{frame_idx:04d}")
 
     # ── pose ──
-    set_target_attitude(objs, target_quat)
+    set_target_attitude(target_root, target_quat)
     set_camera_lookat(cam_obj, rel_pos)
     set_sun(sun_obj, sun_dir, is_eclipse)
     bpy.context.view_layer.update()
 
-    # ── VIS ──
-    swap_fn(objs, vis_mats)
-    _render(prefix + "_rgb.png", scene_cfg.get("samples_vis", 32))
+    # ── VIS: restore model's original materials ──
+    restore_orig_mats(objs, orig_mats)
+    vis_samples = scene_cfg.get("eevee_samples_vis", scene_cfg.get("samples_vis", 32))
+    _render(prefix + "_rgb.png", vis_samples)
 
-    # ── SEG (emission-only: disable world background strength temporarily) ──
+    # ── SEG (emission-only; world background already 0) ──
     world_bg = bpy.context.scene.world.node_tree.nodes.get("Background")
     if world_bg:
         orig_strength = world_bg.inputs["Strength"].default_value
         world_bg.inputs["Strength"].default_value = 0.0
-    swap_fn(objs, seg_mats)
-    _render(prefix + "_seg.png", scene_cfg.get("samples_seg", 1))
+    for o in objs:
+        mats = seg_slot_mats.get(o.name, [])
+        if mats:
+            swap_material_slots(o, mats)
+    flat_samples = scene_cfg.get("eevee_samples_flat", scene_cfg.get("samples_seg", 1))
+    _render(prefix + "_seg.png", flat_samples)
     if world_bg:
         world_bg.inputs["Strength"].default_value = orig_strength
 
     # ── THERMAL ──
-    update_therm_fn(objs, therm_store, sun_dir, is_eclipse)
-    therm_mats = {n: e[0] for n, e in therm_store.items()}
-    swap_fn(objs, therm_mats)
-    _render(prefix + "_thermal.png", scene_cfg.get("samples_thermal", 1))
+    update_thermal(objs, slot_comps_map, therm_slot_store, sun_dir, is_eclipse)
+    for o in objs:
+        therm_mats = [pair[0] for pair in therm_slot_store.get(o.name, [])]
+        if therm_mats:
+            swap_material_slots(o, therm_mats)
+    _render(prefix + "_thermal.png", flat_samples)
 
-    # ── keypoints ──
+    # ── keypoints: rotate by target attitude ──
+    R_target = Rotation.from_quat(target_quat).as_matrix()   # [x,y,z,w]
+    kp_local = np.asarray(kps_bu, dtype=np.float64) * scale_factor
+    keypts_world = (R_target @ kp_local.T).T
+
     R_cv, t_cv = _camera_extrinsics(cam_obj)
     uv, valid  = project_points(keypts_world, R_cv, t_cv, K, W, H)
     return uv.tolist(), valid.tolist()
