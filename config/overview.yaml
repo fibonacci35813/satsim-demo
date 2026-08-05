@@ -3,7 +3,7 @@
 time:
   start_time_utc: "2026-08-05T00:00:00Z"
   duration_s: 1200.0
-  dt_s: 10.0
+  dt_s: 1.0
   # The render window is centred on the true propagated closest approach
   # (see dynamics.global_orbits.find_closest_approach), not a hand-tuned phase.
   closest_approach_max_km: 100.0
@@ -45,14 +45,15 @@ satellites:
 # miniatures with an exaggerated visual span.
 satellite_visuals:
   model_path: "assets/models/jason1/jason1.glb"
-  model_span_bu: 0.012
-  fallback_span_bu: 0.030
+  model_span_bu: 0.004
+  fallback_span_bu: 0.014
 
 orbits:
   path_samples: 720
   line_radius_bu: 0.0025
   dash_length_bu: 0.11
   gap_length_bu: 0.08
+  hide_near_conjunction_km: 900.0
 
 space:
   world_color_rgba: [0.0, 0.0, 0.0, 1.0]
@@ -72,23 +73,24 @@ space:
   star_seed: 7
   milky_way_star_count: 220
 
-# Third-person "conjunction cam": a steady external vantage aimed at the point
+# Third-person "conjunction cam": a fixed external vantage aimed at the point
 # where the two satellites make their closest pass, with Earth's lit face as the
-# backdrop. It gently pushes in toward the pass and eases back out.
+# backdrop. Camera distance and azimuth stay fixed during the encounter.
 camera:
   focal_length_mm: 35.0
   sensor_width_mm: 36.0
   clip_start: 0.01
   clip_end: 400.0
-  distance_far_bu: 12.5     # camera-to-conjunction distance at the start/end
-  distance_near_bu: 4.4     # closest camera distance, at mid-clip (the 100 km pass)
+  distance_far_bu: 7.8      # fixed camera-to-conjunction distance
+  distance_near_bu: 7.8
   elevation_bias: 0.45      # how far above the orbit plane the camera sits
-  azimuth_drift_deg: 12.0   # gentle lateral sweep across the whole clip
+  azimuth_drift_deg: 0.0
 
 render:
   resolution: [1280, 720]
   fps: 24
   frames: 180
+  time_window_fraction: 0.10
   engine: "BLENDER_EEVEE"
   samples: 16
   transparent: false

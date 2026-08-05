@@ -265,7 +265,7 @@ def create_star_field(cfg):
         star.data.materials.append(band_mat)
 
 
-def create_dashed_orbit(name, path_km, cfg, color):
+def create_dashed_orbit(name, path_km, cfg, color, gap_center_km=None):
     pts = [Vector(km_to_bu(p, cfg)) for p in np.asarray(path_km)]
     if len(pts) < 2:
         return []
@@ -273,13 +273,21 @@ def create_dashed_orbit(name, path_km, cfg, color):
     gap = float(cfg["orbits"].get("gap_length_bu", 0.18))
     period = dash + gap
     bevel = float(cfg["orbits"].get("line_radius_bu", 0.008))
+    hide_radius_km = float(cfg["orbits"].get("hide_near_conjunction_km", 0.0))
+    gap_center = Vector(km_to_bu(gap_center_km, cfg)) if gap_center_km is not None else None
+    hide_radius_bu = hide_radius_km / float(cfg["scale"]["km_per_blender_unit"])
     mat = _mat_emission(f"{name}_orbit_material", color, 0.85)
     out = []
     current = []
     distance = 0.0
     for a, b in zip(pts[:-1], pts[1:]):
         seg_len = (b - a).length
-        draw_segment = (distance % period) < dash
+        hidden = bool(
+            gap_center is not None
+            and hide_radius_bu > 0.0
+            and (0.5 * (a + b) - gap_center).length < hide_radius_bu
+        )
+        draw_segment = (distance % period) < dash and not hidden
         if draw_segment:
             if not current:
                 current.append(a)
@@ -458,13 +466,17 @@ def build_scene(cfg, scenario, resolution=None, preview=False):
     cam = create_camera(cfg)
 
     # Both orbit paths are drawn so the viewer can see each satellite riding its
-    # OWN distinct orbit (510 km / 97.4 deg vs 550 km / 53 deg) and watch the two
-    # rings cross at the conjunction. The camera stays far away in a third-person
-    # vantage, so these tubes read as context and never clip the lens.
+    # own distinct altitude/inclination path (510 km / 97.4 deg vs 550 km /
+    # 53 deg). A small visual gap is left near conjunction so the overlay does
+    # not read like the orbits physically intersect.
     jason_color = cfg["satellites"]["jason"]["color_rgba"]
     insp_color = cfg["satellites"]["inspector"]["color_rgba"]
-    create_dashed_orbit("Jason", scenario["jason_orbit_path_km"], cfg, jason_color)
-    create_dashed_orbit("Inspector", scenario["inspector_orbit_path_km"], cfg, insp_color)
+    event_center = _event_center_bu(cfg, scenario)
+    event_center_km = np.array([event_center.x, event_center.y, event_center.z]) * float(
+        cfg["scale"]["km_per_blender_unit"]
+    )
+    create_dashed_orbit("Jason", scenario["jason_orbit_path_km"], cfg, jason_color, event_center_km)
+    create_dashed_orbit("Inspector", scenario["inspector_orbit_path_km"], cfg, insp_color, event_center_km)
 
     # Each spacecraft is shown as the same visual-scale Jason-1 model so the
     # overview reads as two satellites approaching, not two abstract dots.
@@ -477,7 +489,7 @@ def build_scene(cfg, scenario, resolution=None, preview=False):
         "camera": cam,
         "jason_marker": jason_marker,
         "inspector_marker": inspector_marker,
-        "event_center": _event_center_bu(cfg, scenario),
+        "event_center": event_center,
     }
 
 
@@ -497,12 +509,8 @@ def update_frame(scene_objects, cfg, scenario, render_frame_idx, total_render_fr
     if insp_vel.length > 1e-9:
         scene_objects["inspector_marker"].rotation_euler = insp_vel.normalized().to_track_quat("X", "Z").to_euler()
 
-    # Third-person "conjunction cam": a steady external vantage aimed at the
-    # conjunction point, positioned on the sunward side and elevated so Earth's
-    # lit face is the backdrop and both orbit rings read as ellipses. It gently
-    # pushes in toward the closest pass (a bell curve peaking at mid-clip) and
-    # eases back out -- enough motion to feel alive without the disorienting
-    # dive that plagued the earlier versions.
+    # Third-person "conjunction cam": fixed external vantage aimed at the
+    # conjunction point. The satellites move; the camera does not dolly or drift.
     cam = scene_objects["camera"]
     event_center = Vector(scene_objects["event_center"])
     radial_out = event_center.normalized() if event_center.length > 1e-6 else Vector((0, 0, 1))
@@ -511,13 +519,11 @@ def update_frame(scene_objects, cfg, scenario, render_frame_idx, total_render_fr
     elev = float(cfg["camera"].get("elevation_bias", 0.45))
     offset_dir = (radial_out + sun_dir * 0.35 + Vector((0, 0, elev))).normalized()
 
-    u = 0.0 if total_render_frames <= 1 else render_frame_idx / float(total_render_frames - 1)
-    bell = 1.0 - abs(2.0 * u - 1.0)  # 0 at ends, 1 at mid-clip (closest approach)
     d_far = float(cfg["camera"].get("distance_far_bu", 14.0))
     d_near = float(cfg["camera"].get("distance_near_bu", 9.5))
-    dist = d_far + (d_near - d_far) * bell
+    dist = 0.5 * (d_far + d_near)
 
-    azimuth = math.radians(float(cfg["camera"].get("azimuth_drift_deg", 12.0)) * (u - 0.5))
+    azimuth = math.radians(float(cfg["camera"].get("azimuth_drift_deg", 0.0)))
     ca, sa = math.cos(azimuth), math.sin(azimuth)
     ox, oy, oz = offset_dir
     offset_dir = Vector((ox * ca - oy * sa, ox * sa + oy * ca, oz)).normalized()

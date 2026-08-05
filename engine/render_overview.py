@@ -133,6 +133,23 @@ def _clear_rendered_frames(frames_dir):
         path.unlink()
 
 
+def _sample_indices_for_render(scenario, cfg, n_frames, preview=False):
+    render_cfg = cfg["preview"] if preview else cfg["render"]
+    fraction = float(render_cfg.get("time_window_fraction", cfg["render"].get("time_window_fraction", 1.0)))
+    fraction = min(1.0, max(0.0, fraction))
+    n = len(scenario["t"])
+    if n_frames <= 1 or fraction <= 0.0:
+        return np.array([int(scenario["closest_approach_frame"])], dtype=int)
+    center = int(scenario["closest_approach_frame"])
+    half_span = max(1, int(round((n - 1) * fraction * 0.5)))
+    start = max(0, center - half_span)
+    end = min(n - 1, center + half_span)
+    sample_indices = np.linspace(start, end, n_frames)
+    sample_indices = np.round(sample_indices).astype(int)
+    sample_indices[n_frames // 2] = center
+    return sample_indices
+
+
 def main(argv=None):
     args = parse_args(argv)
     cfg = load_config(args.config)
@@ -179,10 +196,11 @@ def main(argv=None):
         _clear_rendered_frames(frames_dir)
 
     scene_objects = build_scene(cfg, scenario, resolution=resolution, preview=args.preview)
-    sample_indices = np.linspace(0, len(scenario["t"]) - 1, n_frames)
-    sample_indices = np.round(sample_indices).astype(int)
-    if n_frames >= 3:
-        sample_indices[n_frames // 2] = int(scenario["closest_approach_frame"])
+    sample_indices = _sample_indices_for_render(scenario, cfg, n_frames, preview=args.preview)
+    print(
+        "[overview] render time window: T+%.1fs -> T+%.1fs"
+        % (float(scenario["t"][sample_indices[0]]), float(scenario["t"][sample_indices[-1]]))
+    )
 
     for out_idx, traj_idx in enumerate(sample_indices):
         out_path = frames_dir / f"frame_{out_idx:04d}.png"

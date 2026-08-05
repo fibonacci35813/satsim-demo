@@ -7,10 +7,12 @@ keypoints, and evaluates relative pose.
 The demo tells a four-part story and keeps the simulations independent:
 
 - Scene 1 (overview) uses Earth-centred kilometre-scale coordinates. A
-  third-person "conjunction cam" shows JASON-1 (550 km / 53 deg) and the
-  INSPECTOR (510 km / 97.4 deg) each riding its own orbit and converging to
-  their true propagated closest approach (~84 km) over Earth. The closest
-  approach is *searched for by propagation*
+  fixed third-person "conjunction cam" shows JASON-1 (550 km / 53 deg) and the
+  INSPECTOR (510 km / 97.4 deg) each riding its own orbit and slowly converging
+  to their true propagated closest approach (~84 km) over Earth. The rendered
+  clip uses only the central 10% of the propagated encounter window, so the
+  orbital motion reads slowly while the camera does not zoom or drift. The
+  closest approach is *searched for by propagation*
   (`dynamics.global_orbits.find_closest_approach`), not hand-tuned.
 - Scene 2a (long-range acquisition) renders the *same* Jason-1 asset through a
   narrow-FOV "telescope" from ~100 km, so the target is a small, dim, only-just
@@ -187,7 +189,8 @@ Human visual checks after rendering:
 
 - Earth texture orientation or procedural placeholder appearance.
 - Orbit-line visibility and label readability.
-- Visual-only satellite scale in the overview scene.
+- Visual-only satellite scale, fixed camera framing, and conjunction orbit gaps
+  in the overview scene.
 - Camera smoothness and Jason visibility in the camera POV.
 - Reticle alignment and tracking indicators.
 - RGB, thermal, segmentation, fused, keypoint, and pose synchronization.
