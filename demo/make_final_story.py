@@ -77,15 +77,14 @@ def _validate_inputs(run_root, preview=False):
         overview = paths["overview_preview_video"]
     required = [
         (overview, "Scene 1: blender --background --python engine/render_overview.py -- --run-id <run_id>"),
-        (paths["acquisition_video"], "Scene 2a: blender --background --python engine/render_acquisition.py -- --run-id <run_id>  &&  python demo/make_long_range.py --run-id <run_id>"),
-        (paths["camera_pov_video"], "Scene 2b: python demo/make_camera_pov.py --run-id <run_id>"),
+        (paths["camera_pov_video"], "Scene 2: python demo/make_camera_pov.py --run-id <run_id>"),
         (paths["perception_outputs_video"], "Scene 3: python demo/make_perception_outputs.py --run-id <run_id>"),
     ]
     missing = [(p, cmd) for p, cmd in required if not Path(p).exists()]
     if missing:
         details = "\n".join(f"missing {p}\n  generate with: {cmd}" for p, cmd in missing)
         raise FileNotFoundError(details)
-    return overview, paths["acquisition_video"], paths["camera_pov_video"], paths["perception_outputs_video"]
+    return overview, paths["camera_pov_video"], paths["perception_outputs_video"]
 
 
 def _thumbnail(run_root, size=(1280, 720), preview=False):
@@ -138,17 +137,14 @@ def make_final_story(run_id=DEFAULT_RUN_ID, output_root=None, fps=24, resolution
         print(f"thumbnail -> {thumb}")
         return out_path
 
-    overview_video, acq_video, camera_video, outputs_video = _validate_inputs(run_root, preview=preview)
+    overview_video, camera_video, outputs_video = _validate_inputs(run_root, preview=preview)
     size = parse_resolution(resolution) or ((960, 540) if preview else (1280, 720))
-    acq_duration = 6.0
     if preview:
         overview_duration = min(overview_duration, 4.0)
-        acq_duration = min(acq_duration, 3.0)
         camera_duration = min(camera_duration, 4.0)
         outputs_duration = min(outputs_duration, 4.5)
 
     overview = _fit_frames(read_video_frames(overview_video, size), int(overview_duration * fps))
-    acquisition = _fit_frames(read_video_frames(acq_video, size), int(acq_duration * fps))
     camera = _fit_frames(read_video_frames(camera_video, size), int(camera_duration * fps))
     outputs = _fit_frames(read_video_frames(outputs_video, size), int(outputs_duration * fps))
 
@@ -157,31 +153,22 @@ def make_final_story(run_id=DEFAULT_RUN_ID, output_root=None, fps=24, resolution
         "EARTH-CENTRED ORBITAL GEOMETRY",
         ["JASON-1 - 550 km / 53 deg", "INSPECTOR - 510 km / 97.4 deg", "CONJUNCTION AT ~100 km"],
     )
-    acquisition = _overlay(
-        acquisition,
-        "LONG-RANGE ACQUISITION",
-        ["target detect at ~100 km", "narrow-FOV optical", "track lock"],
-    )
-    camera = _overlay(camera, "CLOSE INSPECTION - INSPECTOR CAMERA", ["approach", "tracking", "capture"])
+    camera = _overlay(camera, "INSPECTOR CAMERA", ["close inspection", "tracking"])
     outputs = _overlay(outputs, "PERCEPTION OUTPUTS", ["visible", "thermal", "fusion", "segmentation", "keypoints", "pose if valid"])
 
     frames = []
     frames += _card(size, "MULTIMODAL IN-ORBIT ASSET CHARACTERISATION",
-                    "Orbital conjunction -> long-range acquisition -> close inspection -> perception outputs",
+                    "Orbital geometry -> inspector imagery -> perception outputs",
                     seconds=1.8 if not preview else 1.0, fps=fps)
     frames += overview
-    frames += _transition(overview, acquisition, frames=max(6, fps // 2))
-    frames += acquisition
-    frames += _transition(acquisition, camera, frames=max(6, fps // 2))
+    frames += _transition(overview, camera, frames=max(6, fps // 2))
     frames += camera
-    frames += _card(size, "MULTIMODAL CAPTURE COMPLETE", None,
-                    seconds=1.0 if not preview else 0.6, fps=fps)
     frames += _transition(camera, outputs, frames=max(6, fps // 2))
     frames += outputs
     frames += _card(
         size,
         "RESULT SUMMARY",
-        "Detected at ~100 km | close-range imagery captured | components segmented | keypoints identified | pose estimated where valid",
+        "Close-range imagery | components segmented | keypoints identified | pose estimated where valid",
         seconds=2.0 if not preview else 1.0,
         fps=fps,
     )

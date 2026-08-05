@@ -189,6 +189,6 @@ Human visual checks after rendering:
 - Orbit-line visibility and label readability.
 - Visual-only satellite scale in the overview scene.
 - Camera smoothness and Jason visibility in the camera POV.
-- Reticle alignment and capture indicators.
+- Reticle alignment and tracking indicators.
 - RGB, thermal, segmentation, fused, keypoint, and pose synchronization.
 - Final transition timing.

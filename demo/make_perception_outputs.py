@@ -93,6 +93,8 @@ def _panel(img, title, size, visible=True):
 def _status_text(label, pnp):
     items = ["Target: Jason-1"]
     state = label.get("acquisition_state")
+    if state == "CAPTURE":
+        state = "TRACKING"
     if state:
         items.append(state)
     if label.get("range_m") is not None:
@@ -103,7 +105,6 @@ def _status_text(label, pnp):
     items.append(illum)
     if label.get("valid_keypoint_count") is not None:
         items.append(f"KP {label['valid_keypoint_count']}")
-    items.append("CAPTURE" if label.get("capture_frame") else "capture armed")
     if pnp is not None:
         items.append("pose valid" if pnp.get("success") else "pose unavailable")
     items.append("components segmented")
@@ -180,12 +181,6 @@ def make_perception_outputs(run_id=DEFAULT_RUN_ID, output_root=None, fps=24,
         if phase >= 0.56:
             reveal = 4
         frames.append(_compose(path, labels, pnp_map, size, reveal))
-
-    if labels:
-        captures = [p for p in selected if labels.get(_frame_index(p), {}).get("capture_frame")]
-        if captures:
-            for _ in range(max(8, fps // 2)):
-                frames.append(_compose(captures[-1], labels, pnp_map, size, 4))
 
     out_path = run_root / "demo" / "perception_outputs.mp4"
     write_video(frames, out_path, fps=fps)

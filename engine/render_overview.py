@@ -128,6 +128,11 @@ def _encode_video(frames_dir, video_path, fps, force=False):
         raise RuntimeError(f"ffmpeg failed while encoding {video_path}")
 
 
+def _clear_rendered_frames(frames_dir):
+    for path in frames_dir.glob("frame_*.png"):
+        path.unlink()
+
+
 def main(argv=None):
     args = parse_args(argv)
     cfg = load_config(args.config)
@@ -170,6 +175,8 @@ def main(argv=None):
     if video_path.exists() and not args.force:
         print(f"[skip] overview render exists: {video_path}")
         return 0
+    if args.force:
+        _clear_rendered_frames(frames_dir)
 
     scene_objects = build_scene(cfg, scenario, resolution=resolution, preview=args.preview)
     sample_indices = np.linspace(0, len(scenario["t"]) - 1, n_frames)

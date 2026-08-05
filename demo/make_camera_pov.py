@@ -105,7 +105,7 @@ def _scale_point(pt, src_size, dst_size):
     return [pt[0] * dst_size[0] / src_size[0], pt[1] * dst_size[1] / src_size[1]]
 
 
-def _draw_overlay(img, label, src_size, flash_left=0):
+def _draw_overlay(img, label, src_size):
     draw = ImageDraw.Draw(img)
     w, h = img.size
     _draw_reticle(draw, img.size)
@@ -132,7 +132,9 @@ def _draw_overlay(img, label, src_size, flash_left=0):
         draw.line((x, y - 8, x, y + 8), fill=(255, 230, 80), width=2)
 
     state = label.get("acquisition_state", "SEARCHING")
-    color = (255, 220, 80) if state == "CAPTURE" else (80, 255, 190)
+    if state == "CAPTURE":
+        state = "TRACKING"
+    color = (80, 255, 190)
     draw.rectangle((18, 16, 260, 82), outline=(38, 70, 84), width=1)
     draw_text(draw, (30, 24), state, size=24, color=color, bold=True)
     rng = label.get("range_m")
@@ -147,10 +149,6 @@ def _draw_overlay(img, label, src_size, flash_left=0):
     draw_text(draw, (w - 210, 24), f"F{frame:04d}  T+{time_s:.1f}s", size=16, color=TEXT)
     draw_text(draw, (w - 210, 48), illum, size=16, color=ACCENT if illum == "SUNLIT" else (120, 170, 255))
 
-    if label.get("capture_frame") or flash_left > 0:
-        draw.rectangle((0, 0, w - 1, h - 1), outline=(255, 240, 140), width=8)
-        draw_text(draw, (w // 2, int(h * 0.14)), "CAPTURE", size=36, color=(255, 240, 140),
-                  bold=True, anchor="mm")
     return img
 
 
@@ -168,14 +166,11 @@ def make_camera_pov(run_id=DEFAULT_RUN_ID, output_root=None, fps=24, resolution=
     rgb_paths = _select_frames(frames_dir, max_frames=max_frames, preview=preview, label_map=label_map)
     cfg = _load_scene_cfg()
     bg_cfg = cfg.get("cinematic_background", {})
-    capture_cfg = cfg.get("capture", {})
-    flash_len = int(capture_cfg.get("flash_duration_frames", 3))
     output_size = parse_resolution(resolution) or tuple(cfg.get("resolution", [1280, 720]))
     if preview:
         output_size = parse_resolution(resolution) or (854, 480)
 
     frames = []
-    flash_until = -1
     for out_i, path in enumerate(rgb_paths):
         idx = _frame_index(path)
         raw = Image.open(path).convert("RGB")
@@ -188,10 +183,8 @@ def make_camera_pov(run_id=DEFAULT_RUN_ID, output_root=None, fps=24, resolution=
             and bg_cfg.get("apply_to", {}).get("rgb_overlay_video", True)
         ):
             img = _composite_cinematic_background(img, bg_cfg, out_i)
-        if label.get("capture_frame"):
-            flash_until = out_i + flash_len
         if not no_overlays:
-            img = _draw_overlay(img, label, src_size, flash_left=max(0, flash_until - out_i))
+            img = _draw_overlay(img, label, src_size)
         frames.append(img)
 
     out_path = run_root / "demo" / "camera_pov.mp4"

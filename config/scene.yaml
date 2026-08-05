@@ -36,8 +36,8 @@ acquisition:
   tracking_error_deg: 0.08
 
 capture:
-  enabled: true
-  frame_indices: [10, 60, 100, 140]
+  enabled: false
+  frame_indices: []
   flash_duration_frames: 3
 
 cinematic_background:

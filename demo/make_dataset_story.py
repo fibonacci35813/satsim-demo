@@ -3,7 +3,6 @@ Two-part demo video:
 
   PART 1 -- in-orbit inspection pipeline
     * orbital encounter (overview: inspector + target in their orbits)
-    * target capture (long-range acquisition + close inspection)
     * multi-modal sensing: VISIBLE | THERMAL | SEGMENTATION  (no fused frames)
 
   PART 2 -- synthetic-data engine
@@ -148,7 +147,7 @@ def _grid_fill(ds_root, labels, size, cols, rows, fps, seconds, thumb_src="image
         d = ImageDraw.Draw(canvas)
         d.rectangle((0, 0, w, header), fill=(0, 0, 0))
         draw_text(d, (16, 10), "SYNTHETIC DATASET", size=22, color=ACCENT, bold=True)
-        draw_text(d, (16, 38), f"{reveal} of {len(labels)} domain-randomized samples", size=15, color=TEXT)
+        draw_text(d, (16, 38), "domain-randomized labelled views", size=15, color=TEXT)
         for i in range(reveal):
             th, _ = thumbs[i]
             c, rr = i % cols, i // cols
@@ -193,12 +192,12 @@ def _hero_pairs(ds_root, labels, size, fps, seconds_each):
         _labeled_panel(canvas, (pw, 0, w - pw, h - 70), ds_root / "masks" / f"{r['stem']}.png", "SEGMENTATION MASK", GREEN)
         d = ImageDraw.Draw(canvas)
         d.rectangle((0, h - 70, w, h), fill=(0, 0, 0))
-        g = r["geometry"]
-        callout = (f"distance {g['distance_m']:.0f} m    phase {g['phase_angle_deg']:.0f} deg    "
-                   f"background {r['sensor']['background']}    "
-                   f"{'ECLIPSE' if r['illumination']['eclipse'] else 'sunlit'}    "
-                   f"keypoints visible {r['num_keypoints_visible']}/10")
-        draw_text(d, (16, h - 58), "ONE SAMPLE, FULLY LABELLED", size=17, color=ACCENT, bold=True)
+        condition = "ECLIPSE" if r["illumination"]["eclipse"] else "sunlit"
+        callout = (
+            f"background {r['sensor']['background']}    {condition}    "
+            "segmentation mask + pose/keypoint labels"
+        )
+        draw_text(d, (16, h - 58), "FULLY LABELLED SYNTHETIC EXAMPLE", size=17, color=ACCENT, bold=True)
         draw_text(d, (16, h - 32), callout, size=15, color=TEXT)
         out += [canvas] * int(seconds_each * fps)
     return out
@@ -223,9 +222,6 @@ def main():
     labels = [json.loads(l) for l in open(ds_root / "labels.jsonl")]
 
     overview = run_root / "overview" / "orbital_overview.mp4"
-    long_range = run_root / "demo" / "long_range.mp4"
-    camera_pov = run_root / "demo" / "camera_pov.mp4"
-
     seq = []
     # title
     seq += _card(size, "IN-ORBIT INSPECTION & SYNTHETIC DATA",
@@ -233,29 +229,21 @@ def main():
                  kicker="SPACE-DOMAIN AWARENESS DEMO", seconds=2.4, fps=fps)
 
     # ── PART 1 ──
-    seq += _card(size, "The Inspection Pipeline", kicker="PART 1", seconds=1.8, fps=fps)
+    seq += _card(size, "The Inspection Pipeline", kicker="IN-ORBIT DEMO", seconds=1.8, fps=fps)
 
     ov = _banner(_fit(read_video_frames(overview, size), int(6.0 * fps)),
-                 "1 · ORBITAL ENCOUNTER", ["inspector + target on their own orbits", "conjunction at ~100 km"])
-    lr = _banner(_fit(read_video_frames(long_range, size), int(4.0 * fps)),
-                 "2 · TARGET CAPTURE", ["long-range acquisition at ~100 km"])
-    cp = _banner(_fit(read_video_frames(camera_pov, size), int(5.0 * fps)),
-                 "2 · TARGET CAPTURE", ["close inspection - inspector camera"])
+                 "ORBITAL ENCOUNTER", ["inspector + target on their own orbits", "conjunction geometry"])
     sensing = _banner(_sensing_frames(run_root, size, list(range(196, 262, 2)), fps),
-                      "3 · MULTI-MODAL SENSING", ["visible", "thermal", "segmentation"], color=ACCENT)
+                      "MULTI-MODAL SENSING", ["visible", "thermal", "segmentation"], color=ACCENT)
     sensing = _fit(sensing, int(5.0 * fps))
 
     seq += ov
-    seq += _crossfade(ov, lr, fps // 2)
-    seq += lr
-    seq += _crossfade(lr, cp, fps // 2)
-    seq += cp
-    seq += _crossfade(cp, sensing, fps // 2)
+    seq += _crossfade(ov, sensing, fps // 2)
     seq += sensing
 
     # ── PART 2 ──
     part2 = _card(size, "Why Synthetic Data?", "diversity drives robust perception",
-                  kicker="PART 2", seconds=2.6, fps=fps)
+                  kicker="SYNTHETIC DATA ENGINE", seconds=2.6, fps=fps)
     seq += _crossfade(sensing, part2, fps // 2)
     seq += part2
     seq += _card(size, "One asset, endless conditions",
@@ -264,7 +252,7 @@ def main():
     grid = _grid_fill(ds_root, labels, size, cols=6, rows=4, fps=fps, seconds=5.0)
     seq += grid
     seq += _hero_pairs(ds_root, labels, size, fps, seconds_each=2.2)
-    seq += _card(size, f"{len(labels)} labelled multi-modal samples",
+    seq += _card(size, "Labelled multi-modal synthetic data",
                  "visible + segmentation + thermal, with pose & keypoints - reproducible & scalable",
                  kicker="SYNTHETIC DATA ENGINE", seconds=2.6, fps=fps)
 
