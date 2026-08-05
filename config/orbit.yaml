@@ -15,7 +15,7 @@ eclipse_entry_phase_deg: 173.0
 eclipse_exit_phase_deg: 185.0
 
 # V-bar approach waypoints (along-track y, metres; negative = behind target on V-bar)
-waypoints_m: [-50.0, -25.0, -12.0, -5.0]
+waypoints_m: [-200.0, -80.0, -30.0, -12.0]
 leg_time_s: 180.0          # time per two-impulse transfer leg (s)
 dt_s: 2.0                  # frame cadence (s)
 

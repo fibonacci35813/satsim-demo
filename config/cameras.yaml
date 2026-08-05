@@ -1,0 +1,33 @@
+# Named camera profiles for the satsim render pipeline.
+# Select at render time: ./run.sh engine/render_sequence.py -- --camera <name>
+# Each profile overrides the K matrix and resolution embedded in scenario.npz.
+
+tracking_telescope:
+  description: "Narrow-FOV tracking telescope, far-range (~200–300 km)"
+  fov_deg: 0.40
+  resolution: [1024, 1024]
+  sensor_width_mm: 36.0
+
+wide_angle:
+  description: "Wide-angle imager, close-range inspection (~5–50 m)"
+  fov_deg: 40.0
+  resolution: [1280, 720]
+  sensor_width_mm: 36.0
+
+telephoto:
+  description: "Telephoto imager, mid-range (~1–20 km)"
+  fov_deg: 2.0
+  resolution: [2048, 2048]
+  sensor_width_mm: 36.0
+
+hires_vis:
+  description: "High-resolution visible, close-range detail"
+  fov_deg: 10.0
+  resolution: [4096, 3072]
+  sensor_width_mm: 35.9   # full-frame 35 mm sensor
+
+narrow_uv:
+  description: "Ultranarrow UV tracker, very far range (>1000 km)"
+  fov_deg: 0.05
+  resolution: [512, 512]
+  sensor_width_mm: 36.0

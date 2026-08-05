@@ -20,6 +20,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.utils.data import Dataset, DataLoader
 from PIL import Image
+from orchestrator.run_paths import DEFAULT_RUN_ID, ensure_run_tree, resolve_run_root
 
 REPO   = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FRAMES = os.path.join(REPO, "outputs", "frames")
@@ -83,7 +84,10 @@ class KPNet(nn.Module):
         self.n_kp = n_kp
 
     def forward(self, x):
-        return self.head(self.body(self.stem(x)))
+        feat = self.body(self.stem(x))
+        # Upsample to fixed heatmap size to avoid off-by-one from floor division
+        feat = F.interpolate(feat, size=(HM_H, HM_W), mode='bilinear', align_corners=False)
+        return torch.sigmoid(self.head[1](feat))  # head[1] is the 1x1 Conv2d
 
 
 # ── dataset ───────────────────────────────────────────────────────────────────
@@ -203,15 +207,24 @@ if __name__ == "__main__":
     ap.add_argument("--infer",   type=str, default=None)
     ap.add_argument("--epochs",  type=int, default=30)
     ap.add_argument("--batch",   type=int, default=4)
-    ap.add_argument("--frames",  type=str, default=FRAMES)
-    ap.add_argument("--labels",  type=str, default=LABELS)
+    ap.add_argument("--frames",  type=str, default=None)
+    ap.add_argument("--labels",  type=str, default=None)
+    ap.add_argument("--ckpt",    type=str, default=None)
+    ap.add_argument("--run-id", default=DEFAULT_RUN_ID)
+    ap.add_argument("--output-root", default=None)
     args = ap.parse_args()
+
+    run_root = resolve_run_root(args.run_id, args.output_root)
+    ensure_run_tree(run_root)
+    frames_dir = args.frames or os.path.join(run_root, "relative", "frames")
+    labels_path = args.labels or os.path.join(frames_dir, "labels.json")
+    ckpt = args.ckpt or os.path.join(run_root, "relative", "perception", "kp_net.pt")
 
     if args.train:
         train(epochs=args.epochs, batch=args.batch,
-              frames_dir=args.frames, labels_path=args.labels)
+              frames_dir=frames_dir, labels_path=labels_path, ckpt=ckpt)
     elif args.infer:
-        kps, confs = infer(args.infer)
+        kps, confs = infer(args.infer, ckpt=ckpt)
         for i, (xy, c) in enumerate(zip(kps, confs)):
             print(f"  kp{i:02d}: ({xy[0]:.1f},{xy[1]:.1f})  conf={c:.3f}"
                   + ("  [BELOW THRESHOLD]" if c < 0 else ""))

@@ -14,11 +14,11 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from fusion.tsifsd import fuse_rgb
+from orchestrator.run_paths import DEFAULT_RUN_ID, ensure_run_tree, resolve_run_root
 
 REPO   = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FRAMES = os.path.join(REPO, "outputs", "frames")
 OUT    = os.path.join(REPO, "outputs")
-os.makedirs(OUT, exist_ok=True)
 
 
 # ── synthetic test images ─────────────────────────────────────────────────────
@@ -78,14 +78,24 @@ def _run_test(vis, tir, label, out_path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--synthetic", action="store_true")
+    ap.add_argument("--run-id", default=DEFAULT_RUN_ID)
+    ap.add_argument("--output-root", default=None)
+    ap.add_argument("--frames", default=None)
+    ap.add_argument("--out-root", default=None)
     args = ap.parse_args()
+
+    run_root = resolve_run_root(args.run_id, args.output_root)
+    ensure_run_tree(run_root)
+    frames_dir = args.frames or os.path.join(run_root, "relative", "frames")
+    out_root = args.out_root or os.path.join(run_root, "relative", "perception")
+    os.makedirs(out_root, exist_ok=True)
 
     tests = []
 
     # Look for a rendered sunlit and an eclipse frame
-    if not args.synthetic and os.path.isdir(FRAMES):
+    if not args.synthetic and os.path.isdir(frames_dir):
         import glob
-        rgbs = sorted(glob.glob(os.path.join(FRAMES, "frame_*_rgb.png")))
+        rgbs = sorted(glob.glob(os.path.join(frames_dir, "frame_*_rgb.png")))
         if rgbs:
             # first frame (sunlit), frame ~130 (eclipse)
             candidates = [rgbs[0]]
@@ -108,7 +118,7 @@ def main():
 
     print(f"\nRunning fusion tests ({len(tests)} cases):")
     for vis, tir, label in tests:
-        out = os.path.join(OUT, f"fusion_test_{label}.png")
+        out = os.path.join(out_root, f"fusion_test_{label}.png")
         _run_test(vis, tir, label, out)
 
     print("\n[HUMAN GATE]  Open the fusion_test_*.png images.")

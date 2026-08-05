@@ -20,10 +20,12 @@ from matplotlib.patches import FancyArrowPatch
 from PIL import Image, ImageDraw, ImageFont
 
 REPO   = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, REPO)
+from orchestrator.run_paths import DEFAULT_RUN_ID, ensure_run_tree, resolve_run_root
+
 FRAMES = os.path.join(REPO, "outputs", "frames")
 TRAJ   = os.path.join(REPO, "outputs", "trajectory")
 OUT    = os.path.join(REPO, "outputs", "demo")
-os.makedirs(OUT, exist_ok=True)
 
 PANEL_H = 360          # height of each image panel in the composite
 PANEL_W = 640          # width of each image panel
@@ -59,8 +61,7 @@ def _make_orbital_panel(traj_r, frame_idx, eclipse_flags, H=PANEL_H, W=PANEL_W):
 
     fig.tight_layout(pad=0.4)
     fig.canvas.draw()
-    buf = np.frombuffer(fig.canvas.tostring_rgb(), dtype=np.uint8)
-    buf = buf.reshape(fig.canvas.get_width_height()[::-1] + (3,))
+    buf = np.asarray(fig.canvas.buffer_rgba())[..., :3]
     plt.close(fig)
     return Image.fromarray(buf).resize((W, H), Image.BILINEAR)
 
@@ -117,6 +118,7 @@ def _composite(panels):
 # ── main ──────────────────────────────────────────────────────────────────────
 def make_playback(frames_dir=FRAMES, traj_dir=TRAJ, out_dir=OUT,
                   fps=15, scale=1.0, max_frames=None):
+    os.makedirs(out_dir, exist_ok=True)
     # load trajectory for orbital view
     npz = np.load(os.path.join(traj_dir, "scenario.npz"))
     traj_r   = npz["rel_pos"]
@@ -191,15 +193,18 @@ def make_playback(frames_dir=FRAMES, traj_dir=TRAJ, out_dir=OUT,
     # encode video
     video_path = os.path.join(out_dir, "inspection.mp4")
     try:
-        import imageio
-        writer = imageio.get_writer(video_path, fps=fps, quality=7)
+        import cv2
+        sample = np.array(Image.open(composite_paths[0]))
+        h, w = sample.shape[:2]
+        fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+        vw = cv2.VideoWriter(video_path, fourcc, fps, (w, h))
         for p in composite_paths:
-            writer.append_data(np.array(Image.open(p)))
-        writer.close()
+            frame = cv2.cvtColor(np.array(Image.open(p)), cv2.COLOR_RGB2BGR)
+            vw.write(frame)
+        vw.release()
         print(f"\nVideo  →  {video_path}")
     except ImportError:
-        print("\nimageio not installed — skipping video encoding.")
-        print("Install: pip install imageio[ffmpeg]")
+        print("\ncv2 not installed — skipping video encoding.")
         print(f"Composite PNGs are in {out_dir}")
 
     print(f"Done.  {len(composite_paths)} composite frames.")
@@ -210,7 +215,22 @@ if __name__ == "__main__":
     ap.add_argument("--fps",        type=int,   default=15)
     ap.add_argument("--scale",      type=float, default=1.0)
     ap.add_argument("--max-frames", type=int,   default=None)
-    ap.add_argument("--frames",     type=str,   default=FRAMES)
+    ap.add_argument("--frames",     type=str,   default=None)
+    ap.add_argument("--traj-dir",   type=str,   default=None)
+    ap.add_argument("--out-dir",    type=str,   default=None)
+    ap.add_argument("--run-id",     default=DEFAULT_RUN_ID)
+    ap.add_argument("--output-root", default=None)
+    ap.add_argument("--legacy-output", action="store_true")
     args = ap.parse_args()
+    if args.legacy_output:
+        frames_dir = args.frames or FRAMES
+        traj_dir = args.traj_dir or TRAJ
+        out_dir = args.out_dir or OUT
+    else:
+        run_root = resolve_run_root(args.run_id, args.output_root)
+        ensure_run_tree(run_root)
+        frames_dir = args.frames or os.path.join(run_root, "relative", "frames")
+        traj_dir = args.traj_dir or os.path.join(run_root, "relative", "trajectory")
+        out_dir = args.out_dir or os.path.join(run_root, "demo")
     make_playback(fps=args.fps, scale=args.scale, max_frames=args.max_frames,
-                  frames_dir=args.frames)
+                  frames_dir=frames_dir, traj_dir=traj_dir, out_dir=out_dir)

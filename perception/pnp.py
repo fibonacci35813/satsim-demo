@@ -14,7 +14,8 @@ import cv2
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
-from engine.camera import load_intrinsics
+from engine.camera import blender_cam_to_opencv, load_intrinsics
+from orchestrator.run_paths import DEFAULT_RUN_ID, ensure_run_tree, resolve_run_root
 
 
 def load_keypoints_3d(sat_cfg_path=None):
@@ -94,6 +95,14 @@ def gt_pose_from_label(label, pts3d_model, K):
     R_cw = look-at rotation; t_cw = -R_cw @ cam_pos.
     """
     cam_pos = np.array(label["rel_pos_m"], dtype=np.float64)
+    if label.get("camera_quat_xyzw") is not None:
+        x, y, z, w = label["camera_quat_xyzw"]
+        R_cv, t_cv = blender_cam_to_opencv(cam_pos, [w, x, y, z])
+        from scipy.spatial.transform import Rotation
+        tx, ty, tz, tw = label["target_quat_xyzw"]
+        R_tgt = Rotation.from_quat([tx, ty, tz, tw]).as_matrix()
+        return R_cv @ R_tgt, t_cv
+
     # look-at: camera -Z toward origin
     fwd = -cam_pos / (np.linalg.norm(cam_pos) + 1e-9)
     up  = np.array([0.0, 0.0, 1.0])
@@ -188,6 +197,20 @@ def evaluate(labels_path=None, sat_cfg_path=None, kp_2d_source="gt",
     return results
 
 
+def _jsonable(value):
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    if isinstance(value, (np.integer,)):
+        return int(value)
+    if isinstance(value, (np.floating,)):
+        return float(value)
+    if isinstance(value, dict):
+        return {k: _jsonable(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_jsonable(v) for v in value]
+    return value
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--labels",  type=str, default=None)
@@ -195,6 +218,16 @@ if __name__ == "__main__":
                     choices=["gt", "net"], help="keypoint source")
     ap.add_argument("--ckpt",    type=str, default=None)
     ap.add_argument("--verbose", action="store_true")
+    ap.add_argument("--run-id", default=DEFAULT_RUN_ID)
+    ap.add_argument("--output-root", default=None)
+    ap.add_argument("--out", default=None)
     args = ap.parse_args()
-    evaluate(labels_path=args.labels, kp_2d_source=args.source,
-             kp_net_ckpt=args.ckpt, verbose=args.verbose)
+    run_root = resolve_run_root(args.run_id, args.output_root)
+    ensure_run_tree(run_root)
+    labels_path = args.labels or os.path.join(run_root, "relative", "frames", "labels.json")
+    results = evaluate(labels_path=labels_path, kp_2d_source=args.source,
+                       kp_net_ckpt=args.ckpt, verbose=args.verbose)
+    out_path = args.out or os.path.join(run_root, "relative", "perception", "pnp_results.json")
+    with open(out_path, "w") as f:
+        json.dump(_jsonable(results), f, indent=2)
+    print(f"PnP results saved -> {out_path}")

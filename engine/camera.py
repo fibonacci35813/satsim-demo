@@ -12,6 +12,49 @@ import os
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+_CAMERAS_CFG = os.path.join(REPO, "config", "cameras.yaml")
+
+
+def load_camera_profile(name, cameras_cfg=None):
+    """
+    Load a named camera profile from config/cameras.yaml.
+    Returns (K 3×3, W, H, scene_cfg_overrides dict).
+    scene_cfg_overrides contains focal_length_mm, sensor_width_mm, resolution
+    so the caller can patch scene_cfg before passing it to add_camera().
+    """
+    if cameras_cfg is None:
+        cameras_cfg = _CAMERAS_CFG
+    with open(cameras_cfg) as f:
+        profiles = yaml.safe_load(f)
+    if name not in profiles:
+        available = ", ".join(profiles.keys())
+        raise ValueError(f"Unknown camera '{name}'. Available: {available}")
+    p = profiles[name]
+    W, H = p["resolution"]
+    sw = p["sensor_width_mm"]
+    fov_rad = np.radians(p["fov_deg"])
+    fx = fy = (W / 2) / np.tan(fov_rad / 2)
+    fl_mm = fx * sw / W
+    K = np.array([[fx,  0, W / 2.0],
+                  [ 0, fy, H / 2.0],
+                  [ 0,  0,     1.0]], dtype=np.float64)
+    overrides = dict(
+        focal_length_mm = fl_mm,
+        sensor_width_mm = sw,
+        resolution      = [int(W), int(H)],
+    )
+    return K, int(W), int(H), overrides
+
+
+def list_camera_profiles(cameras_cfg=None):
+    """Return {name: description} for all profiles in cameras.yaml."""
+    if cameras_cfg is None:
+        cameras_cfg = _CAMERAS_CFG
+    with open(cameras_cfg) as f:
+        profiles = yaml.safe_load(f)
+    return {k: v.get("description", "") for k, v in profiles.items()}
+
+
 def load_intrinsics(cfg_path=None):
     """Return (K 3×3, W, H) from config/scene.yaml."""
     if cfg_path is None:

@@ -1,0 +1,94 @@
+# Earth-centred kilometre-scale orbital-overview scene.
+
+time:
+  start_time_utc: "2026-08-05T00:00:00Z"
+  duration_s: 1200.0
+  dt_s: 10.0
+  # The render window is centred on the true propagated closest approach
+  # (see dynamics.global_orbits.find_closest_approach), not a hand-tuned phase.
+  closest_approach_max_km: 100.0
+
+earth:
+  radius_km: 6371.0
+  rotation_rate_rad_s: 0.000072921159
+  texture_path: "assets/textures/earth/earth_daymap_2k.jpg"
+  cloud_texture_path: null
+  atmosphere_radius_scale: 1.035
+
+scale:
+  km_per_blender_unit: 1000.0
+
+satellites:
+  jason:
+    name: "JASON-1"
+    altitude_km: 550.0
+    inclination_deg: 53.0
+    raan_deg: 35.0
+    initial_argument_of_latitude_deg: -38.0246682667
+    color_rgba: [0.25, 0.78, 1.0, 1.0]
+    label: "JASON-1 - 550 km / 53 deg"
+  inspector:
+    name: "INSPECTOR"
+    altitude_km: 510.0
+    inclination_deg: 97.4
+    raan_deg: 35.0
+    initial_argument_of_latitude_deg: -37.6954990060
+    color_rgba: [1.0, 0.66, 0.13, 1.0]
+    label: "INSPECTOR - 510 km / 97.4 deg"
+
+# Satellite beacons in the overview. radius_bu is kept below the closest-approach
+# separation (0.0836 BU = 83.6 km) so the two dots keep a visible gap when they
+# pass -- they image from ~100 km apart, they do not touch.
+markers:
+  radius_bu: 0.014
+  halo_scale: 1.4
+
+orbits:
+  path_samples: 720
+  line_radius_bu: 0.009
+  dash_length_bu: 0.28
+  gap_length_bu: 0.18
+
+space:
+  world_color_rgba: [0.0, 0.0, 0.0, 1.0]
+  ambient_color_rgba: [0.01, 0.015, 0.025, 1.0]
+  ambient_strength: 0.5
+  sun_direction_eci: [0.78, -0.45, 0.28]
+  sun_energy: 14.0
+  # Earthshine-style fill that lifts Earth's dark side / cruise segments without
+  # greying out the black space background (see create_space).
+  fill_energy: 2.2
+  fill_color_rgb: [0.45, 0.60, 1.0]
+  visible_sun_distance_bu: 48.0
+  visible_sun_radius_bu: 0.55
+  star_count: 420
+  star_radius_bu: 0.010
+  star_shell_radius_bu: 95.0
+  star_seed: 7
+
+# Third-person "conjunction cam": a steady external vantage aimed at the point
+# where the two satellites make their closest pass, with Earth's lit face as the
+# backdrop. It gently pushes in toward the pass and eases back out.
+camera:
+  focal_length_mm: 35.0
+  sensor_width_mm: 36.0
+  clip_start: 0.01
+  clip_end: 400.0
+  distance_far_bu: 13.0     # camera-to-conjunction distance at the start/end
+  distance_near_bu: 5.0     # closest camera distance, at mid-clip (the 100 km pass)
+  elevation_bias: 0.45      # how far above the orbit plane the camera sits
+  azimuth_drift_deg: 12.0   # gentle lateral sweep across the whole clip
+
+render:
+  resolution: [1280, 720]
+  fps: 24
+  frames: 180
+  engine: "BLENDER_EEVEE"
+  samples: 16
+  transparent: false
+
+preview:
+  resolution: [640, 360]
+  frames: 16
+  fps: 12
+  samples: 4

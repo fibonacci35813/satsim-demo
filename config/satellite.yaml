@@ -5,6 +5,7 @@
 # Jason-1 solar-panel full span ≈ 15.9 m  →  scale = 15.9 / 634.12 = 0.025075
 target_longest_dim_m: 15.9
 target_scale_factor: 0.025075
+model_unit_scale: 0.01       # GLB imports in centimetre-like units; render mesh needs this extra factor.
 
 # Component segmentation colours (pass_index -> RGB)
 components:

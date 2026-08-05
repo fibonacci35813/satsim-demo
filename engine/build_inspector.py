@@ -44,10 +44,10 @@ def build_inspector(name="Inspector", body_size=(0.8, 1.2, 0.6), panel_half_span
         obj.scale    = Vector(scale)
         bpy.ops.object.transform_apply(location=True, scale=True)
         obj.data.materials.append(mat)
-        for c in list(bpy.context.scene.collection.objects):
-            pass        # objects land in the scene collection by default
         coll.objects.link(obj)
-        bpy.context.scene.collection.objects.unlink(obj)
+        for user_coll in list(obj.users_collection):
+            if user_coll != coll:
+                user_coll.objects.unlink(obj)
         return obj
 
     bx, by, bz = [s / 2 for s in body_size]

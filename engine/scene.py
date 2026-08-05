@@ -97,7 +97,7 @@ def reset_scene():
     world.node_tree.links.new(bg.outputs["Background"], out.inputs["Surface"])
 
 
-def import_and_scale_target(glb_path, scale_factor):
+def import_and_scale_target(glb_path, scale_factor, model_unit_scale=1.0):
     """
     Import jason1.glb.  Returns (objs, target_root, orig_mats, slot_comps_map).
 
@@ -124,21 +124,17 @@ def import_and_scale_target(glb_path, scale_factor):
         # store as custom property for update_thermal (accessible without passing map)
         o["slot_comps"] = comps
 
-    # Create TARGET_ROOT empty; parent all meshes; apply scale once at root
+    # Create TARGET_ROOT empty; parent all meshes, then scale the parent. The
+    # keypoint pipeline uses the same scale_factor, so do not apply this scale
+    # away or the rendered mesh and projected landmarks diverge.
     bpy.ops.object.empty_add(type='PLAIN_AXES', location=(0, 0, 0))
     target_root = bpy.context.active_object
     target_root.name = "TARGET_ROOT"
-    target_root.scale = Vector((scale_factor,) * 3)
 
     for o in objs:
-        o.select_set(True)
-    bpy.context.view_layer.objects.active = target_root
-    bpy.ops.object.parent_set(type='OBJECT', keep_transform=True)
-
-    bpy.ops.object.select_all(action='DESELECT')
-    target_root.select_set(True)
-    bpy.context.view_layer.objects.active = target_root
-    bpy.ops.object.transform_apply(scale=True)
+        o.parent = target_root
+    visual_scale = float(scale_factor) * float(model_unit_scale)
+    target_root.scale = Vector((visual_scale,) * 3)
 
     return objs, target_root, orig_mats, slot_comps_map
 

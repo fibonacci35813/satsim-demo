@@ -32,6 +32,17 @@ def set_camera_lookat(cam_obj, pos_m):
     cam_obj.rotation_quaternion = rot
 
 
+def set_camera_pose(cam_obj, pos_m, quat_xyzw=None):
+    """Place camera at pos_m and optionally apply a Blender-compatible quaternion."""
+    cam_obj.location = Vector(pos_m)
+    if quat_xyzw is None:
+        set_camera_lookat(cam_obj, pos_m)
+        return
+    x, y, z, w = quat_xyzw
+    cam_obj.rotation_mode = 'QUATERNION'
+    cam_obj.rotation_quaternion = Quaternion((w, x, y, z))
+
+
 def set_sun(sun_obj, sun_dir_lvlh, is_eclipse):
     """Orient the sun lamp and set its energy (0 during eclipse)."""
     d   = Vector(sun_dir_lvlh)
@@ -76,7 +87,7 @@ def render_frame(frame_idx, rel_pos, target_quat, sun_dir, is_eclipse,
                  objs, target_root, cam_obj, sun_obj,
                  orig_mats, seg_slot_mats, therm_slot_store, slot_comps_map,
                  scene_cfg, kps_bu, scale_factor,
-                 K, W, H, out_dir):
+                 K, W, H, out_dir, camera_quat_xyzw=None):
     """
     Render the three passes for one frame and project keypoints.
     Returns (uv Nx2 list, valid Nx bool list).
@@ -90,7 +101,7 @@ def render_frame(frame_idx, rel_pos, target_quat, sun_dir, is_eclipse,
 
     # ── pose ──
     set_target_attitude(target_root, target_quat)
-    set_camera_lookat(cam_obj, rel_pos)
+    set_camera_pose(cam_obj, rel_pos, quat_xyzw=camera_quat_xyzw)
     set_sun(sun_obj, sun_dir, is_eclipse)
     bpy.context.view_layer.update()
 

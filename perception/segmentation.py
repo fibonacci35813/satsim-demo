@@ -18,6 +18,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.utils.data import Dataset, DataLoader
 from PIL import Image
+from orchestrator.run_paths import DEFAULT_RUN_ID, ensure_run_tree, resolve_run_root
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FRAMES = os.path.join(REPO, "outputs", "frames")
@@ -74,6 +75,12 @@ class UNet(nn.Module):
         self.head = nn.Conv2d(base, n_cls, 1)
 
     def forward(self, x):
+        _, _, H, W = x.shape
+        # Pad to multiples of 16 so skip connections align after 4 pool/upsample rounds
+        pad_h = (16 - H % 16) % 16
+        pad_w = (16 - W % 16) % 16
+        if pad_h or pad_w:
+            x = F.pad(x, (0, pad_w, 0, pad_h))
         e1 = self.enc1(x)
         e2 = self.enc2(self.pool(e1))
         e3 = self.enc3(self.pool(e2))
@@ -83,7 +90,8 @@ class UNet(nn.Module):
         d  = self.dec3(torch.cat([self.up3(d), e3], 1))
         d  = self.dec2(torch.cat([self.up2(d), e2], 1))
         d  = self.dec1(torch.cat([self.up1(d), e1], 1))
-        return self.head(d)
+        out = self.head(d)
+        return out[:, :, :H, :W]
 
 
 # ── dataset ───────────────────────────────────────────────────────────────────
@@ -195,15 +203,24 @@ if __name__ == "__main__":
     ap.add_argument("--infer",  type=str, default=None)
     ap.add_argument("--epochs", type=int, default=20)
     ap.add_argument("--batch",  type=int, default=4)
-    ap.add_argument("--frames", type=str, default=FRAMES)
+    ap.add_argument("--frames", type=str, default=None)
+    ap.add_argument("--ckpt", type=str, default=None)
+    ap.add_argument("--out", type=str, default=None)
+    ap.add_argument("--run-id", default=DEFAULT_RUN_ID)
+    ap.add_argument("--output-root", default=None)
     args = ap.parse_args()
 
+    run_root = resolve_run_root(args.run_id, args.output_root)
+    ensure_run_tree(run_root)
+    frames_dir = args.frames or os.path.join(run_root, "relative", "frames")
+    ckpt = args.ckpt or os.path.join(run_root, "relative", "perception", "seg_unet.pt")
+
     if args.train:
-        train(epochs=args.epochs, batch=args.batch, frames_dir=args.frames)
+        train(epochs=args.epochs, batch=args.batch, frames_dir=frames_dir, ckpt=ckpt)
     elif args.infer:
-        pred = infer(args.infer)
+        pred = infer(args.infer, ckpt=ckpt)
         print(f"Predicted classes: {np.unique(pred)}")
-        out = os.path.join(REPO, "outputs", "seg_pred.png")
+        out = args.out or os.path.join(run_root, "relative", "perception", "seg_pred.png")
         Image.fromarray((pred * 60).astype(np.uint8)).save(out)
         print(f"Saved prediction map → {out}")
     else:

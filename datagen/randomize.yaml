@@ -1,0 +1,90 @@
+# Domain-randomization ranges for the synthetic-data engine.
+#
+# Two stages consume this file:
+#   1. datagen/render_samples.py  (Blender)  -> geometry / illumination / material / background
+#   2. datagen/sensor_effects.py  (CPython)  -> visible-camera + thermal sensor effects
+#
+# Every sampled value is recorded per-frame in labels.jsonl so the dataset is
+# fully reproducible and each nuisance variable is a usable training signal.
+
+seed: 20260806
+
+# ── geometry & viewing ────────────────────────────────────────────────────────
+geometry:
+  distance_m: [8.0, 130.0]          # controls target pixel size (#1 priority)
+  focal_length_mm: [40.0, 85.0]     # varies FOV / plate scale
+  sensor_width_mm: 36.0
+  resolution: [1024, 1024]
+  # Camera viewpoint on a sphere around the target (deg).
+  azimuth_deg: [0.0, 360.0]
+  elevation_deg: [-85.0, 85.0]
+  roll_deg: [0.0, 360.0]
+  random_target_attitude: true      # uniform-random target orientation
+  # Camera pointing error / target placement in frame. Fraction of the frame
+  # half-width the target centroid is pushed off-centre; large values clip it.
+  pointing_offset_frac: [0.0, 0.55]
+  clip_probability: 0.30            # fraction of samples deliberately edge-clipped
+
+# ── illumination ──────────────────────────────────────────────────────────────
+illumination:
+  eclipse_probability: 0.18         # sun off; only earthshine fill
+  sun_energy: [2.0, 6.0]
+  earthshine_probability: 0.6       # dim blue fill from a random direction
+  earthshine_energy: [0.05, 0.5]
+  # Phase angle (sun-target-camera) is not sampled directly; it emerges from the
+  # random sun direction and camera viewpoint and is recorded per frame. Near
+  # 180 deg gives backlit / silhouette samples, near 0 gives flat frontal light.
+
+# ── target appearance (CAD-to-real gap) ───────────────────────────────────────
+appearance:
+  albedo_jitter: 0.18               # +/- multiplicative on base colour
+  roughness_jitter: 0.25
+  metallic_jitter: 0.30
+  mli_specular_boost: [0.0, 0.4]    # extra metallic/spec on body (MLI foil look)
+  degradation_darkening: [0.0, 0.25]  # global albedo drop = ageing
+
+# ── background ────────────────────────────────────────────────────────────────
+# Weighted choice; target is rendered on alpha and composited over the pick.
+background:
+  weights:
+    black: 0.30
+    stars: 0.25
+    earth_limb: 0.25
+    full_earth: 0.20
+  star_density: [0.0008, 0.004]
+  earth_brightness: [0.25, 0.85]
+
+# ── visible-camera sensor effects (post) ──────────────────────────────────────
+visible_sensor:
+  psf_sigma_px: [0.4, 1.8]          # optical blur / point-spread function
+  motion_blur_px: [0.0, 9.0]        # streak length from relative motion / jitter
+  defocus_probability: 0.15
+  defocus_sigma_px: [1.5, 4.0]
+  jitter_px: [0.0, 1.2]             # sub-pixel camera shake (adds to motion blur dir)
+  exposure: [0.6, 1.6]              # linear scene-radiance scale
+  gain: [0.9, 1.6]
+  shot_noise_scale: [0.4, 1.4]      # Poisson strength multiplier
+  read_noise_std: [1.0, 6.0]        # Gaussian, DN
+  dark_current_dn: [0.0, 4.0]
+  vignette_strength: [0.0, 0.45]
+  lens_distortion_k1: [-0.18, 0.18] # barrel / pincushion
+  hot_pixel_frac: [0.0, 0.0006]
+  dead_pixel_frac: [0.0, 0.0004]
+  bloom_probability: 0.4
+  bloom_threshold: 0.82
+  jpeg_quality: [55, 95]            # compression artifacts
+  bit_depth: 8                      # quantisation
+
+# ── thermal sensor effects (post) ─────────────────────────────────────────────
+# A real LWIR microbolometer is much lower resolution / larger IFOV than the
+# visible detector, so the thermal frame is synthesised and SAVED at its own
+# native array size (default 320x256, cf. 1024x1024 visible) with its own
+# intrinsics. It shares the visible optical axis / FOV, so labels map across by
+# the resolution ratio (thermal.intrinsics.K is provided per sample).
+thermal_sensor:
+  native_resolution: [320, 256]     # LWIR detector array (visible is 1024x1024)
+  extra_downscale_choices: [1, 1, 2]  # occasional coarser IFOV (older/cheaper array)
+  thermal_blur_sigma_px: [0.4, 1.1]  # in native thermal pixels
+  netd_std: [1.5, 6.0]              # noise-equivalent temp difference, in DN
+  saturation_probability: 0.15
+  dead_pixel_frac: [0.0, 0.0015]

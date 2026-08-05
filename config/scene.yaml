@@ -12,5 +12,43 @@ eevee_samples_vis: 16       # EEVEE taa_render_samples for VIS pass
 eevee_samples_flat: 1       # EEVEE samples for SEG / THERMAL passes
 use_gpu: false              # set true if a CUDA/OptiX GPU is available
 
+# Inspector headlight: camera-mounted fill light so the target's camera-facing
+# side stays lit through its tumble AND through orbital eclipse (a close-
+# inspection craft carries its own illumination). Only affects the VIS pass;
+# SEG/THERMAL use emission shaders and ignore it. Set 0 to disable.
+headlight_energy: 2.5
+
 # Output file format
 frame_prefix: frame         # outputs/frames/frame_####_{rgb,seg,thermal}.png
+
+# Camera pointing and acquisition-state metadata for the demo video.
+tracking:
+  enabled: true
+  smoothing_alpha: 0.28
+  acquisition_frames: 35
+  search_offset_deg: [0.20, -0.14]
+
+acquisition:
+  detected_min_keypoints: 2
+  tracking_min_keypoints: 6
+  detected_offset_px: 420.0
+  tracking_offset_px: 120.0
+  tracking_error_deg: 0.08
+
+capture:
+  enabled: true
+  frame_indices: [10, 60, 100, 140]
+  flash_duration_frames: 3
+
+cinematic_background:
+  enabled: true
+  mode: earth_limb
+  apply_to:
+    rgb_overlay_video: true
+    raw_rgb: false
+    segmentation: false
+    thermal: false
+  earth_limb_position: [0.50, 0.82]
+  earth_limb_scale: 1.10
+  brightness: 0.45
+  star_density: 0.20

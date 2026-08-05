@@ -13,6 +13,7 @@ import os, sys, yaml
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from dynamics.cw import mean_motion, cw_stm, propagate_series
 from dynamics.attitude import propagate_attitude
+from orchestrator.run_paths import DEFAULT_RUN_ID, ensure_run_tree, resolve_run_root
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -118,74 +119,90 @@ def build_scenario(cfg=None):
 
 # ---------------------------------------------------------------------------
 if __name__ == "__main__":
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+    import argparse
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--run-id", default=DEFAULT_RUN_ID)
+    ap.add_argument("--output-root", default=None)
+    ap.add_argument("--legacy-output", action="store_true",
+                    help="Write to outputs/trajectory instead of the run-specific relative path")
+    ap.add_argument("--no-plot", action="store_true")
+    args = ap.parse_args()
 
     cfg = _load_orbit_cfg()
     S = build_scenario(cfg)
     r, t = S["rel_pos"], S["t"]
     ecl = S["eclipse"]
+    ecl_arr = np.array(ecl)
 
-    OUT = os.path.join(REPO, "outputs", "trajectory")
+    if args.legacy_output:
+        OUT = os.path.join(REPO, "outputs", "trajectory")
+        run_root = None
+    else:
+        run_root = resolve_run_root(args.run_id, args.output_root)
+        ensure_run_tree(run_root)
+        OUT = os.path.join(run_root, "relative", "trajectory")
     os.makedirs(OUT, exist_ok=True)
 
-    fig = plt.figure(figsize=(15, 4.6))
-    fig.patch.set_facecolor("#0a0f1a")
+    if not args.no_plot:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
 
-    # 1) in-plane (CW view)
-    ax1 = fig.add_subplot(131)
-    ax1.set_facecolor("#0d1424")
-    ax1.plot(r[:, 1], r[:, 0], color="#5ed3e0", lw=1.8)
-    ax1.scatter([0], [0], c="#e8a64c", s=120, marker="*", zorder=5, label="target")
-    ax1.scatter([r[0, 1]], [r[0, 0]], c="#57c88a", s=40, label="start")
-    ax1.scatter([r[-1, 1]], [r[-1, 0]], c="#e0705f", s=40, label="end")
-    # mark eclipse segment
-    ecl_arr = np.array(ecl)
-    if ecl_arr.any():
-        ax1.plot(r[ecl_arr, 1], r[ecl_arr, 0], color="#4a6fa5", lw=4, alpha=0.5,
-                 label="eclipse")
-    ax1.set_xlabel("along-track  y  (m)")
-    ax1.set_ylabel("radial  x  (m)")
-    ax1.set_title("V-bar approach (CW in-plane)", color="#e7eefc", family="monospace")
-    ax1.legend(fontsize=7)
-    ax1.grid(alpha=0.15)
-    ax1.invert_xaxis()
+        fig = plt.figure(figsize=(15, 4.6))
+        fig.patch.set_facecolor("#0a0f1a")
 
-    # 2) range + eclipse band
-    ax2 = fig.add_subplot(132)
-    ax2.set_facecolor("#0d1424")
-    ax2.plot(t / 60, S["ranges"], color="#5ed3e0", lw=1.8)
-    for bt in S["burn_t"]:
-        ax2.axvline(bt / 60, color="#e8a64c", ls="--", alpha=0.5, lw=1)
-    ax2.fill_between(t / 60, 0, S["ranges"].max() * 1.05, where=ecl_arr,
-                     color="#20304a", alpha=0.6, label="eclipse")
-    ax2.set_xlabel("time (min)")
-    ax2.set_ylabel("range to target (m)")
-    ax2.set_title("range + burns + eclipse", color="#e7eefc", family="monospace")
-    ax2.legend(fontsize=7)
-    ax2.grid(alpha=0.15)
+        # 1) in-plane (CW view)
+        ax1 = fig.add_subplot(131)
+        ax1.set_facecolor("#0d1424")
+        ax1.plot(r[:, 1], r[:, 0], color="#5ed3e0", lw=1.8)
+        ax1.scatter([0], [0], c="#e8a64c", s=120, marker="*", zorder=5, label="target")
+        ax1.scatter([r[0, 1]], [r[0, 0]], c="#57c88a", s=40, label="start")
+        ax1.scatter([r[-1, 1]], [r[-1, 0]], c="#e0705f", s=40, label="end")
+        if ecl_arr.any():
+            ax1.plot(r[ecl_arr, 1], r[ecl_arr, 0], color="#4a6fa5", lw=4, alpha=0.5,
+                     label="eclipse")
+        ax1.set_xlabel("along-track  y  (m)")
+        ax1.set_ylabel("radial  x  (m)")
+        ax1.set_title("V-bar approach (CW in-plane)", color="#e7eefc", family="monospace")
+        ax1.legend(fontsize=7)
+        ax1.grid(alpha=0.15)
+        ax1.invert_xaxis()
 
-    # 3) 3D
-    ax3 = fig.add_subplot(133, projection="3d")
-    ax3.set_facecolor("#0d1424")
-    ax3.plot(r[:, 1], r[:, 0], r[:, 2], color="#5ed3e0", lw=1.6)
-    ax3.scatter([0], [0], [0], c="#e8a64c", s=120, marker="*")
-    ax3.set_xlabel("y along-track")
-    ax3.set_ylabel("x radial")
-    ax3.set_zlabel("z cross-track")
-    ax3.set_title("3D relative path", color="#e7eefc", family="monospace")
-    for pane in (ax3.xaxis, ax3.yaxis, ax3.zaxis):
-        pane.pane.set_facecolor((0.05, 0.08, 0.14, 1))
+        # 2) range + eclipse band
+        ax2 = fig.add_subplot(132)
+        ax2.set_facecolor("#0d1424")
+        ax2.plot(t / 60, S["ranges"], color="#5ed3e0", lw=1.8)
+        for bt in S["burn_t"]:
+            ax2.axvline(bt / 60, color="#e8a64c", ls="--", alpha=0.5, lw=1)
+        ax2.fill_between(t / 60, 0, S["ranges"].max() * 1.05, where=ecl_arr,
+                         color="#20304a", alpha=0.6, label="eclipse")
+        ax2.set_xlabel("time (min)")
+        ax2.set_ylabel("range to target (m)")
+        ax2.set_title("range + burns + eclipse", color="#e7eefc", family="monospace")
+        ax2.legend(fontsize=7)
+        ax2.grid(alpha=0.15)
 
-    for ax in (ax1, ax2):
-        ax.tick_params(colors="#8ea1c4")
-        for sp in ax.spines.values():
-            sp.set_color("#243450")
+        # 3) 3D
+        ax3 = fig.add_subplot(133, projection="3d")
+        ax3.set_facecolor("#0d1424")
+        ax3.plot(r[:, 1], r[:, 0], r[:, 2], color="#5ed3e0", lw=1.6)
+        ax3.scatter([0], [0], [0], c="#e8a64c", s=120, marker="*")
+        ax3.set_xlabel("y along-track")
+        ax3.set_ylabel("x radial")
+        ax3.set_zlabel("z cross-track")
+        ax3.set_title("3D relative path", color="#e7eefc", family="monospace")
+        for pane in (ax3.xaxis, ax3.yaxis, ax3.zaxis):
+            pane.pane.set_facecolor((0.05, 0.08, 0.14, 1))
 
-    plt.tight_layout()
-    plt.savefig(os.path.join(OUT, "trajectory.png"), dpi=110,
-                facecolor="#0a0f1a", bbox_inches="tight")
+        for ax in (ax1, ax2):
+            ax.tick_params(colors="#8ea1c4")
+            for sp in ax.spines.values():
+                sp.set_color("#243450")
+
+        plt.tight_layout()
+        plt.savefig(os.path.join(OUT, "trajectory.png"), dpi=110,
+                    facecolor="#0a0f1a", bbox_inches="tight")
 
     np.savez(os.path.join(OUT, "scenario.npz"),
              t=S["t"], rel_pos=S["rel_pos"], rel_vel=S["rel_vel"],
@@ -201,5 +218,7 @@ if __name__ == "__main__":
     print(f"eclipse frames: {n_ecl}/{len(t)}  "
           f"({100*n_ecl/len(t):.1f}%)  "
           f"[frames {int(np.where(ecl_arr)[0][0]) if n_ecl else '-'}"
-          f"–{int(np.where(ecl_arr)[0][-1]) if n_ecl else '-'}]")
-    print("saved -> outputs/trajectory/trajectory.png + scenario.npz")
+          f"-{int(np.where(ecl_arr)[0][-1]) if n_ecl else '-'}]")
+    if run_root is not None:
+        print(f"run directory: {run_root}")
+    print(f"saved -> {OUT}/scenario.npz")
